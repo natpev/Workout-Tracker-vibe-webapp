@@ -24,11 +24,8 @@ def csrf_token():
         session["csrf"] = secrets.token_urlsafe(32)
     # Bind forms to the current active selection; never silently apply a form
     # rendered before restore to a newly selected dataset.
-    from .storage import storage_root, _regular_file
-    active=storage_root(current_app.config['WORKOUT_DATA_ROOT'])/'config'/'active.json'
-    _regular_file(active)
-    generation=hashlib.sha256(active.read_bytes()).hexdigest()
-    return session["csrf"]+'.'+generation
+    from .storage import form_generation
+    return session["csrf"] + "." + form_generation(current_app.config["WORKOUT_DATA_ROOT"])
 
 
 @bp.before_request
@@ -131,22 +128,26 @@ def dashboard(person_id):
             version = db.execute("PRAGMA user_version").fetchone()[0]
             from .workouts import active
             draft = active(db, person_id) if version >= 3 else None
-            routines = selectable_routines(db, person_id)
-            statistics=None;consistency=None
-            if version>=13:
+            # One read transaction and one corrected snapshot per workout serve
+            # ordering, consistency and lifetime totals. Nothing survives this GET.
+            from .history import all_completed
+            completed = all_completed(db, person_id) if version >= 4 else []
+            routines = selectable_routines(db, person_id, snapshots=completed)
+            statistics = consistency = None
+            if version >= 13:
                 from .analytics import consistency as training_consistency
-                from .history import all_completed
-                consistency=training_consistency(all_completed(db,person_id),current_app.config['WORKOUT_TIMEZONE'])
-            if version>=10:
-                from .history import all_completed
+                consistency = training_consistency(completed, current_app.config['WORKOUT_TIMEZONE'])
+            if version >= 10:
                 from .weight_statistics import summary
-                statistics=summary(all_completed(db,person_id))
+                statistics = summary(completed)
+            archived_routines = db.execute(
+                "SELECT id,name FROM routines WHERE person_id=? AND archived=1 ORDER BY name",
+                (person_id,)
+            ).fetchall() if version >= 6 else []
             sources = db.execute("SELECT r.*,p.name AS person_name FROM routines r JOIN people p ON r.person_id=p.id "
                                  "WHERE r.archived=0 AND p.archived=0 ORDER BY p.name,r.position").fetchall()
     if request.method == "POST":
         return redirect(url_for("manage.edit_routine", person_id=person_id, routine_id=identity), code=303)
-    with connection() as db:
-        archived_routines = db.execute('SELECT id,name FROM routines WHERE person_id=? AND archived=1 ORDER BY name',(person_id,)).fetchall() if version>=6 else []
     return render_template("dashboard.html", person=selected, routines=routines, sources=sources, active_draft=draft, workout_enabled=version >= 3, archived_routines=archived_routines,statistics=statistics,consistency=consistency)
 
 

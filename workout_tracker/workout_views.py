@@ -44,15 +44,19 @@ def page_context(person_id, session_id, message=None):
     with connection() as db:
         owner = catalog.person(db, person_id, archived=True)
         parent = workouts.session(db, person_id, session_id)
-        rows = workouts.entries(db, person_id, session_id)
-        if parent['status']=='completed' and db.execute('PRAGMA user_version').fetchone()[0]>=4:
-            from .history import effective
-            parent,rows=effective(db,person_id,session_id)
-        statistics=None
-        if parent['status']=='completed' and db.execute('PRAGMA user_version').fetchone()[0]>=10:
-            from .history import all_completed
+        version = db.execute('PRAGMA user_version').fetchone()[0]
+        statistics = None
+        if parent['status'] == 'completed' and version >= 10:
+            from .history import all_completed, find_completed
             from .weight_statistics import summary
-            statistics=summary(all_completed(db,person_id),session_id)
+            completed = all_completed(db, person_id)
+            parent, rows = find_completed(completed, session_id)
+            statistics = summary(completed, session_id)
+        elif parent['status'] == 'completed' and version >= 4:
+            from .history import effective
+            parent, rows = effective(db, person_id, session_id)
+        else:
+            rows = workouts.entries(db, person_id, session_id)
         requested = request.form.get('view_position',str(parent['current_position'])) if request.method=='POST' else request.args.get('position',str(parent['current_position']))
         position = catalog.integer(requested, 'Exercise position', 0, len(rows) - 1)
         current = rows[position]
@@ -71,7 +75,9 @@ def page_context(person_id, session_id, message=None):
                 duration=row['actual_duration_seconds']
                 set_values[f'minutes_{index}']='' if duration is None else str(duration//60)
                 set_values[f'seconds_{index}']='' if duration is None else str(duration%60)
-        prior, performed = workouts.previous(db, person_id, parent, current)
+        prior, performed = (None, None)
+        if parent["status"] == "draft":
+            prior, performed = workouts.previous(db, person_id, parent, current)
         return dict(set_values=set_values,artwork=artwork,statistics=statistics,person=owner, workout=parent, entries=rows, current=current, position=position,
                     previous=prior, last_performed=performed, completed=workouts.count_performed(rows), navigation_progress=len(rows) if parent['status']=='completed' else parent['current_position'],
                     display=workouts.display_measurement, performance_status=workouts.performance_status, message=message, history_enabled=db.execute('PRAGMA user_version').fetchone()[0]>=4,

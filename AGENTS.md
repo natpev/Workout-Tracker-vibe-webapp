@@ -6,7 +6,7 @@ This application was built with a healthy dose of AI, questionable amounts of co
 
 ## Current release and scope
 
-Version 1.1.1 targets schema 14. The user authorizes implementation, verification
+Version 1.2.0 targets schema 14. The user authorizes implementation, verification
 and direct main merging for this release, without a pull request or PR API attempt.
 Never deploy, access production workout data, force-push, bypass protections,
 discard unrelated work or investigate the excluded duplicate/orphaned-history issue.
@@ -92,6 +92,19 @@ mobile navigation, one exercise per screen, themes, accent colors and local asse
 - Passwordless trusted-LAN operation stays explicit. Do not introduce accounts,
   passwords or HTTPS requirements. LAN users can access/manage household data.
 
+## Maintenance checks
+
+Preserve the separation between bounded ordinary-session checks and full
+storage verification described in docs/STORAGE.md. Never use a prior successful
+integrity scan to authorize a write. Keep generation checks under the root lock,
+including after slow Garmin calls. Keep deletion fingerprints current whenever
+new exercise or historical state is added.
+
+Use tools/performance.py with temporary synthetic data only. See docs/PERFORMANCE.md
+for comparable datasets and profiling instructions. Verify filter ownership and
+cross-page records, stale autosave responses and focused controls. Rerun staged
+installer failure and rollback checks when changing the independent host service.
+
 ## Testing and release workflow
 
 Use disposable synthetic storage for all tests, including failure/destructive
@@ -128,4 +141,4 @@ rather than adding a new obsolete phase checklist for every small patch.
 
 Ego Lifts uses a routine-style Start Ego Lift tile, a dedicated dropdown selection
 screen with shared artwork/latest five attempts, and a separate recording screen.
-Ego History is the third History / Progress tab. Schema 14 is unchanged for v1.1.1.
+Ego History is the third History / Progress tab. Schema 14 is unchanged for v1.2.0.

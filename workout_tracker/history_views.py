@@ -11,7 +11,7 @@ from . import catalog as c, history as h, workouts as w
 from .storage import database_session
 from .views import protect_forms
 from . import historical_forms as forms
-from .presentation import clock
+from .presentation import clock, correction_changes
 from . import progress_ranges as ranges
 
 bp=Blueprint('history',__name__)
@@ -48,24 +48,40 @@ def owner(db, identity):
 @bp.get('/people/<person_id>/history')
 def index(person_id):
     """List effective completed workouts newest first with inclusive filters."""
+    from .pagination import page_number
+
+    number = page_number(request.args.get("page"))
     with connection() as db:
-        person=owner(db,person_id);rows=h.listing(db,person_id,request.args)
-        routines,exercises=h.choices(db,person_id)
-    return render_template('history.html',person=person,workouts=rows,routines=routines,exercises=exercises,filters=request.args,display=w.display_measurement)
+        person = owner(db, person_id)
+        rows, has_next = h.page(db, person_id, request.args, number)
+        routines, exercises = h.choices(db, person_id)
+    page_args = navigation_context()
+    for key in ("from", "to", "routine", "exercise"):
+        if request.args.get(key):
+            page_args[key] = request.args[key]
+    return render_template(
+        "history.html", person=person, workouts=rows, routines=routines,
+        exercises=exercises, filters=request.args, display=w.display_measurement,
+        page=number, has_next=has_next, page_args=page_args,
+    )
 
 
 @bp.get('/people/<person_id>/history/<workout_id>')
 def detail(person_id,workout_id):
     """Show immutable snapshot metadata plus latest actual values and full audit."""
     with connection() as db:
-        person=owner(db,person_id);parent,rows=h.effective(db,person_id,workout_id)
-        original_parent,original_rows=h.original(db,person_id,workout_id)
-        revisions=h.audit(db,person_id,workout_id)
-        statistics=None
-        if db.execute('PRAGMA user_version').fetchone()[0]>=10:
+        person = owner(db, person_id)
+        statistics = None
+        if db.execute('PRAGMA user_version').fetchone()[0] >= 10:
             from .weight_statistics import summary
-            statistics=summary(h.all_completed(db,person_id),workout_id)
-    return render_template('history_detail.html',person=person,workout=parent,entries=rows,audit=revisions,
+            completed = h.all_completed(db, person_id)
+            parent, rows = h.find_completed(completed, workout_id)
+            statistics = summary(completed, workout_id)
+        else:
+            parent, rows = h.effective(db, person_id, workout_id)
+        original_parent, original_rows = h.original(db, person_id, workout_id)
+        revisions = h.audit(db, person_id, workout_id)
+    return render_template('history_detail.html',person=person,workout=parent,entries=rows,audit=revisions,correction_changes=correction_changes,
                            original_workout=original_parent,original_entries=original_rows,display=w.display_measurement,statistics=statistics)
 
 

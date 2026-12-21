@@ -22,8 +22,11 @@ def consistency(workouts, zone, today=None):
     today = today or w.now().astimezone(ZoneInfo(zone)).date()
     monday = today - timedelta(days=today.weekday())
     first = today.replace(day=1)
-    weekly = {monday - timedelta(weeks=i): 0 for i in reversed(range(12))}
-    monthly = {month_before(first, i): 0 for i in reversed(range(12))}
+    # Reports can end in year one. Display only representable periods.
+    weeks = min(12, 1 + (monday - date.min).days // 7)
+    months = min(12, (first.year - 1) * 12 + first.month)
+    weekly = {monday - timedelta(weeks=i): 0 for i in reversed(range(weeks))}
+    monthly = {month_before(first, i): 0 for i in reversed(range(months))}
     seen = set()
     for parent, _ in workouts:
         if parent["id"] in seen:
@@ -42,7 +45,7 @@ def consistency(workouts, zone, today=None):
         high = max(values.values(), default=0) or 1
         return [
             dict(
-                label=day.strftime("%Y-%m") if months else day.isoformat(),
+                label=day.isoformat()[:7] if months else day.isoformat(),
                 count=count,
                 x=25 + index * 48,
                 height=count / high * 90,

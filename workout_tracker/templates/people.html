@@ -1,7 +1,9 @@
 {# SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
    Existing people precede creation. Disclosures separate selection from management;
    rename/archive keep the same CSRF, ownership and confirmation routes. #}
-{% extends 'base.html' %}{% from 'macros.html' import security with context %}
+{% extends 'base.html' %}
+{% block title %}People{% endblock %}
+{% from 'macros.html' import security with context %}
 {% block content %}
 <div class="page-heading"><p class="eyebrow">LET’S GET MOVING</p><h1>Who’s working out?</h1><p class="muted">Choose your person to begin.</p></div>
 <div class="people-list">{% for row in people %}<section class="person-card" data-accent="{{ accent_for(row.id) }}">

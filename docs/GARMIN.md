@@ -101,6 +101,22 @@ entire import with an older-format review message. No automatic unit-repair tool
 verified backup, rather than deleting history or editing SQLite to unblock sync.
 A person represents one Garmin account; this is not an account-merging feature.
 
+## Local history and trends
+
+Manual entries use positive decimal pounds with up to three fractional digits.
+Leading and trailing whitespace is allowed. The parser limits input to 100
+characters and checks the exact thousandths fit SQLite's signed integer range.
+Scientific notation, nonfinite values and excessive precision are rejected before
+saving. This change leaves existing measurements and Garmin rounding untouched.
+
+The history list shows 25 readings per page, using permanent IDs to order ties.
+The table shows the days on that page. The chart still covers the complete
+filtered interval. For each selected source, moving averages use corrected
+readings in local calendar days. Each day contributes its exact average once.
+Two rolling sums keep only observations in the last 7 and 30 calendar days,
+including today. Missing days contribute nothing. A date filter still includes
+up to 29 earlier days in the calculation so the first point stays accurate.
+
 ## Secrets, scheduling and recovery
 
 Private keys and cached tokens live in `config/garmin-private.json`, mode 0600,
@@ -113,6 +129,21 @@ does not stop another LAN user from changing/disconnecting an integration.
 Key entry uses the application’s ordinary HTTP connection on that trusted LAN,
 so that local connection is not encrypted. Outbound Garmin API requests use
 verified HTTPS. No login or HTTPS requirement is introduced.
+
+Connect registers a random request ID for that person in the private file under
+the exclusive storage lock. It then releases the lock before contacting Garmin.
+Before saving either credentials or failure status it takes the lock again,
+rechecks the person and compares IDs. A newer Connect replaces that ID. Disconnect
+removes it together with the key and token. Late responses from another tab or
+server worker are discarded. A failed verification keeps previously working
+credentials. A killed worker can leave an unused ID, which does not block retry
+or store the unverified key. This ID is separate from the sync generation.
+
+The settings page shows progress on submission and keeps Disconnect available
+during verification. On failure use Retry or enter the key again. Existing retry
+limits still apply. An enabled schedule only confirms a saved setting. The web
+service cannot verify the scheduler's outbound network access, and a successful
+manual sync does not prove automatic sync can reach Garmin.
 
 Manual Sync Now is available in the selected person's Settings. Automatic sync is
 explicitly enabled, default interval six hours (configurable 1–168 hours), importing

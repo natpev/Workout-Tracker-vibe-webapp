@@ -128,12 +128,27 @@ def artwork(svg,custom=False):
     return dict(svg=Markup(ET.tostring(root,encoding='unicode')),custom=custom)
 
 
-def pairs(db,identities):
-    """Bulk-read shared artwork once for a page; color remains a CSS variable."""
-    result={identity:{position:artwork(default(position)) for position in ('start','end')} for identity in identities}
-    if db.execute('PRAGMA user_version').fetchone()[0]>=11:
-        for row in db.execute('SELECT * FROM exercise_icons'):
-            if row['exercise_id'] in result:result[row['exercise_id']][row['position']]=artwork(row['svg'],True)
+def pairs(db, identities):
+    """Fetch only displayed slots. Validate custom SVGs and each needed default."""
+    result = {identity: {} for identity in identities}
+    if db.execute("PRAGMA user_version").fetchone()[0] >= 11:
+        keys = list(result)
+        # Keep below even older SQLite host-parameter limits.
+        for start in range(0, len(keys), 500):
+            batch = keys[start:start + 500]
+            placeholders = ",".join("?" for _ in batch)
+            for row in db.execute(
+                f"SELECT * FROM exercise_icons WHERE exercise_id IN ({placeholders})",
+                batch,
+            ):
+                result[row["exercise_id"]][row["position"]] = artwork(row["svg"], True)
+    defaults = {}
+    for slots in result.values():
+        for position in ("start", "end"):
+            if position not in slots:
+                if position not in defaults:
+                    defaults[position] = artwork(default(position))
+                slots[position] = defaults[position]
     return result
 
 

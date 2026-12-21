@@ -13,9 +13,9 @@ import os
 from flask import Flask, jsonify, render_template, redirect, url_for
 from werkzeug.exceptions import SecurityError
 
-from .storage import StorageError, inspect_storage, load_signing_key
+from .storage import StorageError, inspect_storage, load_signing_key, request_schema
 
-APP_VERSION = "1.1.1"
+APP_VERSION = "1.2.0"
 # Release metadata describes the desired full-feature schema, not a request to
 # upgrade storage. Updaters can read it without constructing an app or opening SQL.
 TARGET_SCHEMA_VERSION = 14
@@ -39,7 +39,7 @@ def create_app(test_config=None):
         app.config.update(test_config)
     from .diagnostics import emit
     try:
-        initial = inspect_storage(app.config["WORKOUT_DATA_ROOT"])
+        initial = inspect_storage(app.config["WORKOUT_DATA_ROOT"], app=app)
     except StorageError as error:
         emit(app.config["WORKOUT_DATA_ROOT"], "ERROR", "Database", "Application startup refused unsafe storage", error=error)
         raise
@@ -91,7 +91,7 @@ def create_app(test_config=None):
         is damaged. Version strings have one application source of truth.
         """
         try:
-            schema = inspect_storage(app.config['WORKOUT_DATA_ROOT'])['schema_version']
+            schema = request_schema(app.config['WORKOUT_DATA_ROOT'])
         except StorageError:
             schema = 'Unavailable'
         return dict(application_version=APP_VERSION, active_schema_version=schema)
@@ -151,7 +151,7 @@ def create_app(test_config=None):
     @app.get("/")
     def home():
         """Render the foundation shell; it reads no workout or person records."""
-        if inspect_storage(app.config["WORKOUT_DATA_ROOT"])["schema_version"] >= 2:
+        if request_schema(app.config["WORKOUT_DATA_ROOT"]) >= 2:
             return redirect(url_for("manage.people"))
         return render_template("home.html", version=APP_VERSION)
 

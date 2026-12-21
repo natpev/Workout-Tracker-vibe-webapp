@@ -3,7 +3,6 @@
 import pytest
 from workout_tracker import catalog as c, ego_lifts as e, workouts as w
 from workout_tracker.storage import database_session
-from test_release110 import root110
 from test_release_browser import release_page
 
 pw = pytest.importorskip("playwright.sync_api")
@@ -116,9 +115,11 @@ def test_automatic_sets_done_resume_inline_errors_and_finish(
     page.reload()
     expect(page.locator("[name=done_0]")).to_be_checked()
     page.get_by_role("link", name="Next", exact=True).click()
-    expect(page.locator("[data-field-error=sets]")).to_contain_text(
+    expect(page.locator("[data-field-error=set_0]")).to_contain_text(
         "every enabled measurement"
     )
+    expect(page.locator("[name=weight]")).to_have_attribute("aria-invalid", "true")
+    expect(page.locator("[name=done_0]")).to_have_attribute("aria-invalid", "true")
     page.locator("[name=weight]").fill("0")
     page.get_by_role("link", name="Next", exact=True).click()
     for caps in range(2, 8):
@@ -144,7 +145,7 @@ def test_automatic_sets_done_resume_inline_errors_and_finish(
     page.locator("[name=seconds_0]").fill("")
     expect(page.locator("#save-status")).to_have_text("✓ Saved")
     page.get_by_role("button", name="Finish & Save", exact=True).click()
-    expect(page.locator("[data-field-error=reps_0]")).to_contain_text(
+    expect(page.locator("[data-field-error=set_0]")).to_contain_text(
         "every enabled measurement"
     )
     page.locator("[name=seconds_0]").fill("60")

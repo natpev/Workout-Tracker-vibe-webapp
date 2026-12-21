@@ -1,6 +1,8 @@
 {# SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
    Display only host-verified release metadata; status survives web replacement. #}
-{% extends 'base.html' %}{% from 'macros.html' import security with context %}
+{% extends 'base.html' %}
+{% block title %}Application Updates{% endblock %}
+{% from 'macros.html' import security with context %}
 {% block content %}<script src="{{ url_for('static',filename='updates.js') }}" defer></script><h1>Application Updates</h1><p>Installed application {{ application_version }} · Database {{ active_schema_version }}</p>
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}
 {% if status_url %}<p><a class="pill" href="{{ status_url }}" target="_blank" rel="noopener">View Update Progress and Logs (independent host page)</a></p><p>Install Update opens the independent LAN progress page automatically. This application may stop temporarily.</p>{% endif %}

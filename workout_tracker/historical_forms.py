@@ -54,18 +54,19 @@ def measurement_errors(rows,values,modern=False):
             weight,duration,flag=w.measurement(row,fields)
             performed|=weight is not None or duration is not None
             if modern and row['measurement_type']=='weight' and weight is not None:
-                from .repetitions import inputs
+                from .repetitions import inputs, RepetitionError
                 try:inputs(row,fields,legacy='actual_reps_json' in row and row.get('actual_reps') is None and not row.get('reps_required',0))
-                except c.ValidationError as error:
-                    for set_index in range(row['target_sets']):errors[f'reps_{index}_{set_index}']=str(error)
+                except RepetitionError as error:
+                    errors[f'reps_{index}_{error.index}'] = row['name'] + ': ' + str(error)
         except c.ValidationError as error:
             if isinstance(error,w.MeasurementError):
                 for key,message in error.fields.items():
-                    if row.get('capabilities') is not None and key.startswith(('reps_','duration_')):
-                        kind,set_index=key.split('_')
-                        names=[f'reps_{index}_{set_index}'] if kind=='reps' else [f'minutes_{index}_{set_index}',f'seconds_{index}_{set_index}']
-                    else:names=[f'{key}_{index}']
-                    errors.update({name:row['name']+': '+message for name in names})
+                    if row.get('capabilities') is not None and key.startswith(('reps_', 'duration_', 'set_', 'status_')):
+                        kind, set_index = key.split('_')
+                        name = f'{kind}_{index}_{set_index}'
+                    else:
+                        name = f'{key}_{index}'
+                    errors[name] = row['name'] + ': ' + message
                 continue
             if row['measurement_type']=='weight':keys=[f'weight_{index}']
             else:keys=[f'minutes_{index}',f'seconds_{index}']

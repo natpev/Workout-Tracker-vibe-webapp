@@ -1,0 +1,26 @@
+# SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
+# Independent fixed-operation host worker and read-only LAN HTTP progress.
+[Unit]
+Description=Workout Tracker trusted LAN host updater and status
+After=docker.service network-online.target
+Requires=docker.service
+[Service]
+Type=simple
+User=root
+Group=root
+WorkingDirectory=$STATE/current/runtime
+Environment=PYTHONPATH=$STATE/current/runtime
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=DOCKER_CONFIG=$STATE/docker
+Environment=BUILDX_BUILDER=default
+ExecStart=$STATE/current/venv/bin/python -m workout_updater serve --root $ROOT_DIR
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=$ROOT_DIR /var/run/docker.sock
+[Install]
+WantedBy=multi-user.target

@@ -4,6 +4,7 @@
 Callers own the existing locked transaction. Exact weight tenths and immutable
 name/basis snapshots survive edits; corrections/deletions append complete audits.
 """
+
 from datetime import datetime
 from fractions import Fraction
 from uuid import uuid4
@@ -24,28 +25,87 @@ def record(db, person, identity):
     return dict(row)
 
 
-def history(db, person, exercise=""):
-    """Latest recorded attempts first; deleted attempts remain only in the audit."""
+def _attempts(person, exercise):
+    """Use the existing person/exercise/time index for a specific selection."""
+    clause = "person_id=? AND deleted=0"
+    args = [person]
+    if exercise:
+        clause += " AND exercise_id=?"
+        args.append(exercise)
+    return clause, args
+
+
+def history(db, person, exercise="", *, limit=None, offset=0):
+    """Read only the requested slice in deterministic newest-first order."""
     c.person(db, person)
-    return [
-        dict(r)
-        for r in db.execute(
-            "SELECT * FROM ego_lifts WHERE person_id=? AND deleted=0 AND (?='' OR exercise_id=?) ORDER BY occurred_at DESC,id DESC",
-            (person, exercise, exercise),
+    clause, args = _attempts(person, exercise)
+    sql = f"SELECT * FROM ego_lifts WHERE {clause} ORDER BY occurred_at DESC,id DESC"
+    if limit is not None:
+        sql += " LIMIT ? OFFSET ?"
+        args.extend((limit, offset))
+    return [dict(row) for row in db.execute(sql, args)]
+
+
+def personal_records(db, person, exercise=""):
+    """Keep all-time records independent of pagination, with exact Epley arithmetic.
+
+    Only the heaviest attempt at each eligible rep count can win. Over ten
+    reps, only the heaviest matters. Include the latest name even if it is
+    not a winning lift. Break ties just as the full history reader does.
+    """
+    clause, args = _attempts(person, exercise)
+    return records(
+        db.execute(
+            f"""
+        WITH ranked AS (
+            SELECT exercise_id,exercise_name,weight_basis,weight_meaning,
+                   weight_tenths_lb,repetitions,occurred_at,id,
+                   row_number() OVER (
+                       PARTITION BY exercise_id,weight_basis,weight_meaning,
+                                    min(repetitions,11)
+                       ORDER BY weight_tenths_lb DESC,repetitions DESC,
+                                occurred_at DESC,id DESC
+                   ) AS best,
+                   row_number() OVER (
+                       PARTITION BY exercise_id,weight_basis,weight_meaning
+                       ORDER BY occurred_at DESC,id DESC
+                   ) AS latest
+            FROM ego_lifts WHERE {clause}
         )
-    ]
+        SELECT * FROM ranked WHERE best=1 OR latest=1
+        ORDER BY occurred_at DESC,id DESC
+    """,
+            args,
+        )
+    )
+
+
+class MeasurementError(c.ValidationError):
+    """Associate service validation with the specific invalid browser input."""
+
+    def __init__(self, field, error):
+        super().__init__(str(error))
+        self.field = field
 
 
 def measurements(values):
-    """Use the same nonnegative/truncated weight parser as workouts, with positive reps."""
-    weight = w.weight_tenths(w.field(values, "weight"))
-    if weight is None:
-        raise c.ValidationError("Enter a weight; explicitly entered zero is valid.")
-    return weight, c.integer(values.get("repetitions", ""), "Repetitions", 1, 10000)
+    """Reuse workout units and preserve the field responsible for an error."""
+    try:
+        weight = w.weight_tenths(w.field(values, "weight"))
+        if weight is None:
+            raise c.ValidationError("Enter a weight; explicitly entered zero is valid.")
+    except c.ValidationError as error:
+        raise MeasurementError("weight", error) from error
+    try:
+        return weight, c.integer(values.get("repetitions", ""), "Repetitions", 1, 10000)
+    except c.ValidationError as error:
+        raise MeasurementError("repetitions", error) from error
 
 
 def audit(db, before, after):
     """Append immutable original/corrected values instead of losing prior attempts."""
+    if before is not None:
+        _verify_audits(db, before)
     revision = db.execute(
         "SELECT coalesce(max(revision),0)+1 FROM ego_lift_audit WHERE lift_id=?",
         (after["id"],),
@@ -171,13 +231,27 @@ def records(rows):
 
 def validate_storage(db):
     """Validate audit continuity/current state, ownership, immutable snapshots and aware dates."""
+    if db.execute(
+        "SELECT 1 FROM body_weights WHERE source='garmin' AND weight_milli_lb%100!=0"
+    ).fetchone():
+        raise StorageError("Garmin weights require one decimal place.")
+    _verify_audits(db)
+
+
+def _verify_audits(db, expected=None):
+    """Verify every lift during maintenance, or one before extending its chain."""
     chains = {}
+    if expected is None:
+        audits = db.execute("SELECT * FROM ego_lift_audit ORDER BY lift_id,revision")
+        actual = {r["id"]: dict(r) for r in db.execute("SELECT * FROM ego_lifts")}
+    else:
+        audits = db.execute(
+            "SELECT * FROM ego_lift_audit WHERE lift_id=? ORDER BY revision",
+            (expected["id"],),
+        )
+        actual = {expected["id"]: expected}
     try:
-        if db.execute(
-            "SELECT 1 FROM body_weights WHERE source='garmin' AND weight_milli_lb%100!=0"
-        ).fetchone():
-            raise ValueError()
-        for row in db.execute("SELECT * FROM ego_lift_audit ORDER BY lift_id,revision"):
+        for row in audits:
             before = json.loads(row["before_json"]) if row["before_json"] else None
             after = json.loads(row["after_json"])
             last, revision = chains.get(row["lift_id"], (None, 0))
@@ -225,8 +299,7 @@ def validate_storage(db):
             if before and before["deleted"]:
                 raise ValueError()
             chains[row["lift_id"]] = (after, revision + 1)
-        actual = {r["id"]: dict(r) for r in db.execute("SELECT * FROM ego_lifts")}
         if actual != {identity: pair[0] for identity, pair in chains.items()}:
             raise ValueError()
-    except (ValueError, TypeError, KeyError):
+    except (ValueError, TypeError, KeyError, RecursionError):
         raise StorageError("Ego Lift audit consistency validation failed.") from None

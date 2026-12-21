@@ -19,6 +19,24 @@ Finish's atomic transaction. Partially entered sets block Next/Finish with inlin
 errors. Weight-only sets use Done checkboxes, with unfinished intent persisted in
 schema-14 workout_set_checks. One weight still belongs to the entire exercise.
 
+### Autosave and validation
+
+The page sends one draft request at a time. Each successful response acknowledges
+the exact exercise and next revision. Edits made while waiting are saved next.
+A validation error for superseded text is discarded, but a conflicting revision
+still stops saving until reload. A rejected Next does not turn later typing into
+an advance through the workout.
+
+Focused inputs keep their text, selection and cursor. For a legacy duration, both
+fields stay unchanged until you leave the pair. This prevents storing an extra
+minute when a partially normalized value is submitted again. For example, 90
+seconds becomes 1 minute and 30 seconds after validation and blur. Per-set
+durations display normalized values on reload or return to the exercise. Inline
+errors identify the set and link to each affected input. Keyboard focus stays
+where you are editing. Wait for **Saved** before leaving.
+
+### Completion and history
+
 Finish keeps NULL set actuals for skipped sets and clears exercise weight/increase
 when no set was performed. Shared weight alone never performs a set. Zero weight
 and reps remain valid. An all-skipped workout requires confirmation. Historical
@@ -76,3 +94,26 @@ records. Weight uses the existing tenths/truncation convention; reps are positiv
 Confirmed corrections and soft deletions append before/after audits with revision
 checks. Epley estimates use exact fractions for 2–10 reps; a true single uses the
 recorded weight. No 1RM is estimated above 10 reps. No library/routine fields change.
+
+## Reading history and Progress in 1.2
+
+One dashboard request reads a person's completed workouts once. Routine order,
+consistency and lifting totals share that result only until the request ends.
+History lists 25 workouts per page. The Previous and Next links retain filters.
+SQLite orders the person's completed live and historical IDs by the latest
+corrected day and full UTC instant, followed by entry time and permanent ID.
+Clearing a time in a correction leaves it unknown. The filter choices come
+from retained snapshots, even after a routine is deleted.
+
+For previous performance the same query selects only workouts containing the
+requested exercise ID. The normal correction and basis readers validate each
+candidate until a compatible performed result is found. This keeps the latest
+skip separate from the last genuine performance. A missing recommendation
+appears as **Not recorded**. History details show which values changed in each
+correction, including individual sets where the audit contains that information.
+
+Some older weighted sessions stored actual reps in an ordered list. Progress now
+uses those values on the corresponding Weight + Repetitions axis, including zero.
+It still separates exercise IDs, units, meanings and bases. An absent list produces
+no points. On identical chart points, tap again or use the arrow keys to cycle
+through the measurements. Tab reaches each point and Escape closes the tooltip.

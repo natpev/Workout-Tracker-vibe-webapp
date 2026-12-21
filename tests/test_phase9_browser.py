@@ -93,6 +93,12 @@ def test_normalized_autosave_historical_labels_and_administration(phase9_browser
     page.get_by_role('button',name='Start workout',exact=True).click()
     page.get_by_label('Seconds',exact=True).fill('120')
     expect(page.locator('#save-status')).to_contain_text('Saved')
+    # Autosave commits the normalized pair but must preserve focused raw text.
+    seconds = page.get_by_label('Seconds', exact=True)
+    expect(seconds).to_be_focused()
+    expect(seconds).to_have_value('120')
+    expect(page.get_by_label('Minutes', exact=True)).to_have_value('')
+    seconds.blur()
     expect(page.get_by_label('Minutes',exact=True)).to_have_value('2')
     expect(page.get_by_label('Seconds',exact=True)).to_have_value('0')
     page.get_by_role('button',name='Finish & Save',exact=True).click()

@@ -26,6 +26,8 @@ def settings(person_id):
         person = c.person(db, person_id)
     error = None
     status = 200
+    action = None
+    invalid_field = None
     if request.method == "POST":
         try:
             action = request.form.get("action")
@@ -52,8 +54,24 @@ def settings(person_id):
                 )
             else:
                 raise c.ValidationError("Choose a listed Garmin action.")
+            if action == "connect":
+                flash("Garmin key verified and saved.", "success")
+            elif action == "disconnect":
+                flash("Garmin disconnected. Imported weights are unchanged.", "success")
+            elif action == "schedule":
+                flash("Garmin synchronization schedule saved.", "success")
             return redirect(url_for("garmin.settings", person_id=person_id), code=303)
         except c.ValidationError as exc:
+            # A network outage is not an invalid input.
+            if action == "connect" and (
+                getattr(exc, "unauthorized", False)
+                or not request.form.get("api_key", "").strip()
+            ):
+                invalid_field = "api_key"
+            elif action == "disconnect":
+                invalid_field = "confirm"
+            elif action == "schedule" and not isinstance(exc, garmin.GarminError):
+                invalid_field = "hours"
             error = str(exc)
             status = 400
     return (
@@ -62,6 +80,8 @@ def settings(person_id):
             person=person,
             status=garmin.public(root, person_id),
             error=error,
+            failed_action=action,
+            invalid_field=invalid_field,
         ),
         status,
     )

@@ -69,6 +69,12 @@ def test_combined_config_autosave_navigation_history_charts_and_csv(combined_pag
     expect(page.locator('#workout-progress')).to_have_attribute('value','0')
     page.get_by_label('Seconds',exact=True).fill('90')
     expect(page.locator('#save-status')).to_have_text('✓ Saved')
+    # Autosave commits the normalized pair but must preserve focused raw text.
+    seconds = page.get_by_label('Seconds', exact=True)
+    expect(seconds).to_be_focused()
+    expect(seconds).to_have_value('90')
+    expect(page.get_by_label('Minutes', exact=True)).to_have_value('')
+    seconds.blur()
     expect(page.get_by_label('Minutes',exact=True)).to_have_value('1')
     expect(page.get_by_label('Seconds',exact=True)).to_have_value('30')
     page.get_by_label('Increase weight next time',exact=True).check()

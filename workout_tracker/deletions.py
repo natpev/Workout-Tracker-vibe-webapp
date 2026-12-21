@@ -28,20 +28,35 @@ def capability(db):
     finally: db.create_function('deletion_in_progress', 0, lambda: 0)
 
 
-def fingerprint(db):
-    """Detect any relevant change between impact review and user confirmation.
+def fingerprint(db, kind, identity, person_id):
+    """Bind review to the exact target, configuration, snapshots and audit state.
 
-    Household data is small: hashing exact rows also catches new drafts, corrected
-    values and routine edits. Never accept counts alone as a stale-form check.
+    Keep the existing conservative household scope for shared workouts. Removing
+    an entry can also rewrite positions and correction projections on mixed rows.
+    Stream rows in stable order so a long history need not fit in memory twice.
     """
-    names=('people','exercises','routines','routine_exercises','workout_sessions','workout_entries',
-           'historical_forms','historical_workouts','historical_entries','workout_registry','workout_corrections')
-    if db.execute('PRAGMA user_version').fetchone()[0]>=9:names+=('basis_transitions','basis_assignments')
-    if db.execute('PRAGMA user_version').fetchone()[0]>=11:names+=('exercise_icons','exercise_weight_basis')
-    if db.execute('PRAGMA user_version').fetchone()[0]>=14:names+=('ego_lifts','ego_lift_audit')
-    digest=hashlib.sha256()
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    names = [
+        "people", "exercises", "routines", "routine_exercises", "workout_sessions",
+        "workout_entries", "historical_forms", "historical_workouts",
+        "historical_entries", "workout_registry", "workout_corrections",
+    ]
+    if version >= 7:
+        names.append("exercise_defaults")
+    if version >= 9:
+        names.extend(("basis_transitions", "basis_assignments"))
+    if version >= 11:
+        names.extend(("exercise_icons", "exercise_weight_basis"))
+    if version >= 13:
+        names.extend(("workout_sets", "historical_sets"))
+    if version >= 14:
+        names.extend(("workout_set_checks", "ego_lifts", "ego_lift_audit"))
+
+    digest = hashlib.sha256(repr((version, kind, identity, person_id)).encode())
     for table in names:
-        digest.update(repr([tuple(r) for r in db.execute(f'SELECT * FROM {table} ORDER BY 1')]).encode())
+        digest.update(table.encode())
+        for row in db.execute(f"SELECT * FROM {table} ORDER BY rowid"):
+            digest.update(repr(tuple(row)).encode())
     return digest.hexdigest()
 
 
@@ -52,7 +67,7 @@ def impact(db, kind, identity, person_id):
         row=db.execute('SELECT * FROM routines WHERE id=? AND person_id=?',(identity,person_id)).fetchone()
         if row is None: raise c.MissingRecord('Routine no longer exists.')
         blocked=db.execute("SELECT 1 FROM workout_sessions WHERE routine_id=? AND status='draft'",(identity,)).fetchone()
-        return dict(name=row['name'],people=1,routines=1,entries=0,blocked=bool(blocked),revision=fingerprint(db))
+        return dict(name=row['name'],people=1,routines=1,entries=0,blocked=bool(blocked),revision=fingerprint(db, kind, identity, person_id))
     row=db.execute('SELECT * FROM exercises WHERE id=?',(identity,)).fetchone()
     if row is None: raise c.MissingRecord('Exercise no longer exists.')
     owners=set();routines=set();count=0
@@ -66,7 +81,7 @@ def impact(db, kind, identity, person_id):
         ego=db.execute('SELECT person_id FROM ego_lifts WHERE exercise_id=?',(identity,)).fetchall()
         ego_count=len(ego);owners.update(r[0] for r in ego)
     blocked=db.execute("SELECT 1 FROM workout_entries e JOIN workout_sessions s ON s.id=e.session_id WHERE e.exercise_id=? AND s.status='draft'",(identity,)).fetchone()
-    return dict(name=row['name'],people=len(owners),routines=len(routines),entries=count,ego_count=ego_count,blocked=bool(blocked),revision=fingerprint(db))
+    return dict(name=row['name'],people=len(owners),routines=len(routines),entries=count,ego_count=ego_count,blocked=bool(blocked),revision=fingerprint(db, kind, identity, person_id))
 
 
 def confirm(db,kind,identity,person_id,values):

@@ -9,7 +9,7 @@
 <link rel="icon" type="image/png" sizes="16x16" href="{{ url_for('static',filename='icons/favicon-16.png') }}">
 <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static',filename='icons/favicon-32.png') }}">
 <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static',filename='icons/apple-touch-icon.png') }}">
-<title>{% block title %}Workout Tracker{% endblock %}</title>
+<title>{% block title %}Home{% endblock %}{% if person is defined and person %} · {{ person.name|truncate(30) }}{% endif %} — Workout Tracker</title>
 <link rel="stylesheet" href="{{ url_for('static',filename='style.css') }}">
 <script src="{{ url_for('static',filename='theme.js') }}" defer></script>
 <script src="{{ url_for('static',filename='navigation.js') }}" defer></script>

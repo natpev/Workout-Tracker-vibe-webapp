@@ -57,3 +57,12 @@ def phase4_root(phase3_root):
 def phase4_app(phase4_root):
     """Run Phase 4 with explicit synthetic storage and an IANA test timezone."""
     return create_app({'WORKOUT_DATA_ROOT':phase4_root,'WORKOUT_TIMEZONE':'America/Indiana/Indianapolis','TESTING':True})
+
+
+@pytest.fixture
+def root110(tmp_path):
+    """Explicitly migrate only newly created, disposable storage."""
+    root = tmp_path / "release110"
+    initialize_storage(root)
+    migrate_storage(root, 14)
+    return root

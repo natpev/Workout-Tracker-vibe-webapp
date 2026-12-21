@@ -7,9 +7,17 @@ is accessed; each test explicitly upgrades only its own temporary database.
 import pytest
 from workout_tracker.migrations import migrate_storage
 from workout_tracker.storage import database_session
-from test_phase15 import ui_root, ui_data
+from test_phase15 import ui_root, ui_data as legacy_ui_data
 from test_phase15_browser import ui_page, pw
 from test_icon_upload_size import sized_svg
+
+
+@pytest.fixture
+def ui_data(ui_root):
+    """Upgrade the disposable candidate before the server establishes its generation."""
+    ui_data = legacy_ui_data.__wrapped__(ui_root)
+    migrate_storage(ui_data['root'], 12)
+    return ui_data
 
 
 @pytest.mark.parametrize('viewport', [(320,844), (390,844), (844,390)])
@@ -17,7 +25,6 @@ from test_icon_upload_size import sized_svg
 def test_large_independent_icons_upload_replace_reject_and_accent(ui_page, viewport, theme):
     """Touch-size forms accept both limits and retain artwork after rejected uploads."""
     page, base, x = ui_page
-    migrate_storage(x['root'], 12)
     page.set_viewport_size(dict(zip(('width','height'), viewport)))
     page.goto(base + f"/settings?person_id={x['a']}")
     page.select_option('#theme', theme)

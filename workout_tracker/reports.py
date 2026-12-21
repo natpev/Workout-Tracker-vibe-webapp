@@ -308,10 +308,10 @@ def build(person, completed, start, end, zone):
         frequency=consistency(selected, zone, ending),
         previous_start=prior_start,
         previous_end=prior_end,
-        previous_count=len(prior),
-        previous_total=stats.pounds(previous),
+        previous_count=len(prior) if prior_start else None,
+        previous_total=stats.pounds(previous) if prior_start else None,
         change=(
-            "Not enough data"
+            "Unavailable" if prior_start is None else "Not enough data"
             if previous == 0
             else stats.number((total - previous) * 100 / previous, 1) + "%"
         ),
@@ -388,11 +388,13 @@ def pdf_bytes(report):
         ["Highest estimated workout volume", report["highest_workout"]],
         [
             "Previous equal-length period",
-            str(report["previous_start"]) + " through " + str(report["previous_end"]),
+            f'{report["previous_start"]} through {report["previous_end"]}'
+            if report["previous_start"] else "Unavailable",
         ],
         [
             "Previous workouts / weight",
-            str(report["previous_count"]) + " / " + report["previous_total"],
+            f'{report["previous_count"]} / {report["previous_total"]}'
+            if report["previous_start"] else "Unavailable",
         ],
         ["Change in estimated lifting volume", report["change"]],
     ]

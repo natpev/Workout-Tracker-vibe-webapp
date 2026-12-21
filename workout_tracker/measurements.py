@@ -82,6 +82,15 @@ def label(caps):
     )
 
 
+def _missing(caps, weight, row):
+    """Use the same NULL checks for draft inference, forms and stored results."""
+    return (
+        (caps & WEIGHT and weight is None)
+        or (caps & REPETITIONS and row["actual_reps"] is None)
+        or (caps & DURATION and row["actual_duration_seconds"] is None)
+    )
+
+
 def validate(entry, weight, sets, *, complete=False):
     """Validate a complete result or a resumable partial draft without coercing NULL."""
     from .workouts import MAX_INTEGER
@@ -115,11 +124,7 @@ def validate(entry, weight, sets, *, complete=False):
             raise c.ValidationError(f"Set {index+1}: duration must be positive.")
         if state == "skipped" and (reps is not None or duration is not None):
             raise c.ValidationError("Skipped set measurements must be NULL.")
-        if state == "completed" and (
-            (caps & 1 and weight is None)
-            or (caps & 2 and reps is None)
-            or (caps & 4 and duration is None)
-        ):
+        if state == "completed" and _missing(caps, weight, row):
             raise c.ValidationError(
                 f"Set {index+1}: enter every enabled measurement before marking Completed."
             )
@@ -145,16 +150,11 @@ def inferred(entry, weight, row, index, *, finalize=False, require=False, done=F
         if caps & bit
     ]
     populated = done if caps == 1 else any(value is not None for value in fields)
-    valid = (
-        populated
-        and (not caps & 1 or weight is not None)
-        and all(value is not None for value in fields)
-    )
+    valid = populated and not _missing(caps, weight, row)
     if require and populated and not valid:
+        action = "uncheck Done" if caps == WEIGHT else "clear this set"
         raise c.ValidationError(
-            f"Set {index+1}: enter every enabled measurement"
-            + (", including weight" if caps & 1 else "")
-            + ", or clear this set."
+            f"Set {index+1}: enter every enabled measurement ({label(caps).lower()}), or {action}."
         )
     row["status"] = (
         "completed"
@@ -267,7 +267,11 @@ def parse(entry, values, *, complete=False, finalize=False):
                             w.field(values, f"seconds_{index}"),
                         )
                 except c.ValidationError as error:
-                    errors[f"{key}_{index}"] = str(error)
+                    errors[f"{key}_{index}"] = f"Set {index+1}: {error}"
+        # Retain specific syntax errors. Completion errors describe the group of
+        # enabled inputs, never just the first field of a combined measurement.
+        if f"reps_{index}" in errors or f"duration_{index}" in errors:
+            continue
         if automatic:
             try:
                 inferred(
@@ -280,13 +284,20 @@ def parse(entry, values, *, complete=False, finalize=False):
                     done=values.get(f"done_{index}") == "yes",
                 )
             except c.ValidationError as error:
-                errors[
-                    (
-                        f"reps_{index}"
-                        if caps & 2
-                        else f"duration_{index}" if caps & 4 else "sets"
-                    )
-                ] = str(error)
+                errors[f"set_{index}"] = str(error)
+        elif complete:
+            # Deliberate manual/correction forms also identify the affected
+            # status control. validate() remains the final storage check below.
+            if status == "incomplete":
+                errors[f"status_{index}"] = (
+                    f"Set {index+1}: record measurements and choose Completed, or explicitly choose Skipped."
+                )
+            elif status == "completed" and _missing(caps, weight, result):
+                errors[f"set_{index}"] = (
+                    f"Set {index+1}: enter every enabled measurement ({label(caps).lower()}) before marking Completed."
+                )
+        if f"set_{index}" in errors and caps & WEIGHT and weight is None:
+            errors.setdefault("weight", "Enter the exercise weight for the performed sets.")
         rows.append(result)
     if errors:
         raise w.MeasurementError(errors)
@@ -352,8 +363,6 @@ def insert_sets(db, entry_id, rows, source="live"):
 
 def validate_storage(db):
     """Read-only invariants shared by startup, candidate verification and backup/restore."""
-    from datetime import datetime
-    import json
     from .storage import StorageError
 
     try:
@@ -398,40 +407,8 @@ def validate_storage(db):
                 validate(
                     row, row["actual_weight_tenths_lb"], row["sets"], complete=complete
                 )
-        chains = {}
-        for audit in db.execute(
-            "SELECT * FROM body_weight_audit ORDER BY record_id,revision"
-        ):
-            before = json.loads(audit["before_json"]) if audit["before_json"] else None
-            after = json.loads(audit["after_json"]) if audit["after_json"] else None
-            previous, revision = chains.get(audit["record_id"], (None, 0))
-            if audit["revision"] != revision + 1 or before != previous:
-                raise ValueError("Body-weight audit chain mismatch")
-            if datetime.fromisoformat(audit["changed_at"]).tzinfo is None:
-                raise ValueError("Unaware body-weight audit")
-            for record in (before, after):
-                if record:
-                    if (
-                        record["id"] != audit["record_id"]
-                        or record["person_id"] != audit["person_id"]
-                    ):
-                        raise ValueError("Body-weight audit ownership")
-                    if (
-                        datetime.fromisoformat(record["measured_at"]).tzinfo is None
-                        or type(record["weight_milli_lb"]) is not int
-                        or record["weight_milli_lb"] <= 0
-                    ):
-                        raise ValueError("Invalid body-weight value")
-            chains[audit["record_id"]] = (after, audit["revision"])
-        for identity, (last, _) in chains.items():
-            actual = db.execute(
-                "SELECT * FROM body_weights WHERE id=?", (identity,)
-            ).fetchone()
-            if (dict(actual) if actual else None) != last:
-                raise ValueError("Body-weight effective value differs from audit")
-        for record in db.execute("SELECT * FROM body_weights"):
-            if record["id"] not in chains:
-                raise ValueError("Missing body-weight audit")
+        from .body_weight import verify_audits
+        verify_audits(db)
     except (ValueError, TypeError, KeyError, c.ValidationError) as error:
         raise StorageError(
             "Unified set/body-weight consistency validation failed."

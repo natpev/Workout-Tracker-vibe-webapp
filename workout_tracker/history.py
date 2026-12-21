@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 
 from . import catalog as c, workouts as w
 from .storage import StorageError
+from . import history_index
 
 
 def schema4(db):
@@ -90,10 +91,10 @@ def original(db, person_id, identity):
         rows=[dict(row) for row in db.execute('SELECT * FROM historical_entries WHERE session_id=? AND person_id=? ORDER BY position',(identity,person_id))]
         if len(rows)!=parent['entry_count'] or [r['position'] for r in rows]!=list(range(len(rows))):
             raise StorageError('Historical snapshot consistency failed.')
-    from .repetitions import decode
-    rows=[decode(row) for row in rows]
-    from .measurements import read
-    rows=[read(db,row,parent['source']) for row in rows]
+        # w.entries already decodes live repetitions and loads live set rows.
+        from .repetitions import decode
+        from .measurements import read
+        rows = [read(db, decode(row), 'historical') for row in rows]
     parent['routine_deleted'] = db.execute('SELECT 1 FROM routines WHERE id=? AND person_id=?',(parent['routine_id'],person_id)).fetchone() is None
     return parent,rows
 
@@ -194,7 +195,7 @@ def audit(db, person_id, identity):
 
 def chronology(parent):
     """Order by occurrence, not entry time; unknown times sort before known times that day."""
-    clock=datetime.fromisoformat(parent['occurred_at']).astimezone(timezone.utc).isoformat(timespec='microseconds') if parent['occurred_at'] else ''
+    clock = history_index.utc_key(parent['occurred_at'])
     return parent['workout_date'],clock,parent['entered_at'],parent['id']
 
 
@@ -225,13 +226,32 @@ def listing(db, person_id, values, *, completed=None):
 
 
 def choices(db, person_id):
-    """Build filter options from retained snapshots, including removed definitions."""
-    routines={};exercises={}
-    for parent,rows in all_completed(db,person_id):
-        routines.setdefault(parent['routine_id'],parent['routine_name'])
-        for row in rows:
-            exercises.setdefault(row['exercise_id'],row['name'])
-    return routines,exercises
+    """Include retained snapshots, even when the original routine was deleted."""
+    schema4(db)
+    c.person(db, person_id, archived=True)
+    return history_index.choices(db, person_id)
+
+
+def page(db, person_id, values, number):
+    """Load at most one page of effective results, with one extra ID for Next."""
+    from .pagination import PAGE_SIZE
+
+    schema4(db)
+    c.person(db, person_id, archived=True)
+    start, end, routine, exercise = filters(values)
+    ids = list(history_index.ordered_ids(
+        db, person_id, start=start, end=end, routine=routine, exercise=exercise,
+        limit=PAGE_SIZE + 1, offset=(number - 1) * PAGE_SIZE,
+    ))
+    return [effective(db, person_id, identity) for identity in ids[:PAGE_SIZE]], len(ids) > PAGE_SIZE
+
+
+def find_completed(completed, identity):
+    """Reuse a selected person's already-loaded lifetime results on detail pages."""
+    for parent, rows in completed:
+        if parent["id"] == identity:
+            return parent, rows
+    raise c.MissingRecord("Completed workout not found for this person.")
 
 
 def chart_series(db, person_id, values, *, completed=None):
@@ -248,6 +268,11 @@ def chart_series(db, person_id, values, *, completed=None):
             if row.get('capabilities') is not None:
                 from .measurement_charts import append_series
                 append_series(groups,parent,row);continue
+            # Keep each legacy weight axis intact and expose recorded reps
+            # separately. A missing array has no recorded repetitions to plot.
+            if row.get("actual_reps") is not None:
+                from .measurement_charts import append_series
+                append_series(groups, parent, row)
             # A combined snapshot contributes two independent numerical axes,
             # grouped together in the UI but never mixed with ordinary modes.
             combined = row['measurement_type']=='weight_duration'
@@ -382,8 +407,24 @@ def complete_historical(db, person_id, form_id, values):
     return identity
 
 
+def validate_chain(db, person_id, identity):
+    """Check one immutable snapshot through every revision before extending it."""
+    parent, rows = original(db, person_id, identity)
+    try:
+        current = value_state(parent, rows)
+        validate_state(parent, rows, current)
+        for index, change in enumerate(audit(db, person_id, identity), 1):
+            if change["revision"] != index or change["before"] != current:
+                raise StorageError("Correction audit chain verification failed.")
+            validate_state(parent, rows, change["after"])
+            current = change["after"]
+    except (ValueError, TypeError, LookupError, OverflowError, RecursionError) as error:
+        raise StorageError("Correction audit validation failed.") from error
+
+
 def correct(db, person_id, identity, values):
     """Append before/after values after confirmation and compare-and-swap revision."""
+    validate_chain(db, person_id, identity)
     parent,rows=effective(db,person_id,identity)
     if values.get('confirm')!='yes':
         raise c.ValidationError('Confirm the correction before applying it.')
@@ -414,22 +455,41 @@ def previous_comparable(db, person_id, parent, entry):
     """Use effective chronology for backdated/corrected reference performance."""
     local=datetime.fromisoformat(parent['started_at']).astimezone(ZoneInfo(parent['timezone']))
     cutoff=(parent['workout_date'],local.strftime('%H:%M:%S'))
-    matches=[]
-    for workout,rows in all_completed(db,person_id):
-        if workout['id']==parent['id']:
+    last = None
+    for identity in history_index.ordered_ids(db, person_id, exercise=entry['exercise_id']):
+        if identity == parent['id']:
             continue
+        workout, rows = effective(db, person_id, identity)
         if workout['occurred_at']:
             if datetime.fromisoformat(workout['occurred_at']) >= datetime.fromisoformat(parent['started_at']):
                 continue
-        elif (workout['workout_date'],'')>=cutoff:
+        elif (workout['workout_date'], '') >= cutoff:
             continue
         for row in reversed(rows):
-            classified=row.get('weight_basis','not_configured')!='not_configured' and 'weight_basis' in entry.keys() and entry['weight_basis']!='not_configured'
-            from .measurements import LEGACY
-            row_caps=row.get('capabilities') or LEGACY.get(row['measurement_type'])
-            entry_caps=(entry['capabilities'] if 'capabilities' in entry.keys() else None) or LEGACY.get(entry['measurement_type'])
-            # A dormant assigned basis has no meaning for reps/duration-only
-            # results. Keep their previous performance across independent copies.
-            if row_caps==entry_caps and all(row[key]==entry[key] for key in ('exercise_id','unit')) and (not row_caps&1 or (classified and row['weight_basis']==entry['weight_basis']) or (not classified and row['weight_meaning']==entry['weight_meaning'] and row.get('weight_basis','not_configured')==(entry['weight_basis'] if 'weight_basis' in entry.keys() else 'not_configured'))):
-                matches.append(dict(row,workout_date=workout['workout_date']))
-    return (matches[0] if matches else None,next((row for row in matches if w.count_performed([row])),None))
+            if not _compatible(row, entry):
+                continue
+            match = dict(row, workout_date=workout['workout_date'])
+            if last is None:
+                last = match
+            if w.count_performed([row]):
+                return last, match
+    return last, None
+
+
+def _compatible(row, entry):
+    """Match by permanent identity, captured capabilities and weight convention."""
+    from .measurements import LEGACY
+
+    entry = dict(entry)
+    if any(row[key] != entry[key] for key in ('exercise_id', 'unit')):
+        return False
+    caps = row.get('capabilities') or LEGACY.get(row['measurement_type'])
+    if caps != (entry.get('capabilities') or LEGACY.get(entry['measurement_type'])):
+        return False
+    # A dormant assigned basis has no meaning for reps/duration-only results.
+    if not caps & 1:
+        return True
+    basis = row.get('weight_basis', 'not_configured')
+    if basis != entry.get('weight_basis', 'not_configured'):
+        return False
+    return basis != 'not_configured' or row['weight_meaning'] == entry['weight_meaning']

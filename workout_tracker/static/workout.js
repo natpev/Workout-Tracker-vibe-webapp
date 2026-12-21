@@ -34,7 +34,7 @@
     input.dataset.repState = blank ? 'empty' : valid ? 'recorded' : 'invalid';
     const label = input.closest('label').querySelector('[data-rep-status]');
     if (label) label.textContent = blank ? 'Not recorded' : valid ? '✓ Recorded' : 'Check value';
-    input.setAttribute('aria-invalid', !blank && !valid ? 'true' : 'false');
+    if (!blank && !valid) input.setAttribute('aria-invalid', 'true');
   };
   form.querySelectorAll('[data-actual-reps]').forEach(input => {
     repState(input);
@@ -58,22 +58,120 @@
   const revision = form.elements.namedItem("revision");
   const cursor = form.elements.namedItem("current_position");
   let navigationAction = "";
-  let acknowledgedWeight = null;
-  let dirty = false, sequence = 0, timer, pending = null, draining = null, conflict = false, submitting = false, allowSubmit = false;
+  let dirty = false, sequence = 0, timer, draining = null;
+  let conflict = false, submitting = false, allowSubmit = false;
 
-  // Field names come from the validated API; textContent never interprets HTML.
+  // Keep the template's stable descriptions (including hints). The same note
+  // can describe both duration parts or several controls in an incomplete set.
+  const notes = [...form.querySelectorAll("[data-field-error]")];
+  const described = [...form.querySelectorAll("input[aria-describedby]")].map(input => ({
+    input,
+    errors: input.getAttribute("aria-describedby").split(/\s+/)
+      .map(id => document.getElementById(id)).filter(node => node?.hasAttribute("data-field-error"))
+  }));
   const fieldErrors = (errors = {}) => {
-    form.querySelectorAll('[data-field-error]').forEach(note => {
-      const name = note.dataset.fieldError;
-      note.textContent = errors[name] || ''; note.hidden = !errors[name];
-      if (name === 'actual_reps') form.querySelectorAll('[data-actual-reps]').forEach(input => input.setAttribute('aria-invalid', errors[name] && input.dataset.repState !== 'recorded' ? 'true' : 'false'));
-      const input = form.elements.namedItem(name);
-      if (input) {
-        input.setAttribute('aria-invalid', errors[name] ? 'true' : 'false');
-        input.setAttribute('aria-describedby', `${name}-error`);
-      }
-    });
+    for (const note of notes) {
+      const message = errors[note.dataset.fieldError] || "";
+      note.hidden = !message;
+      if (note.textContent !== message) note.textContent = message;
+    }
+    for (const {input, errors} of described) {
+      const invalid = errors.some(note => !note.hidden) || input.dataset.repState === "invalid";
+      input.setAttribute("aria-invalid", String(invalid));
+    }
   };
+
+  // Legacy minutes and seconds are one value. Updating only the minutes while
+  // someone is typing "90" seconds would add an extra minute on the next save.
+  // New per-set inputs and repetitions already keep raw text until navigation.
+  const groups = [["weight"], ["minutes", "seconds"]]
+    .map(names => names.map(name => form.elements.namedItem(name)))
+    .filter(inputs => inputs.every(Boolean))
+    .map(inputs => ({inputs, acknowledged: null}));
+
+  const normalize = (group, nextFocus = null) => {
+    const {inputs, acknowledged} = group;
+    if (!acknowledged || inputs.includes(document.activeElement) || inputs.includes(nextFocus)) return;
+    if (!inputs.every(input => input.value === acknowledged.raw.get(input.name))) return;
+    for (const input of inputs) {
+      const value = acknowledged.data[input.name];
+      if (value !== input.value) input.value = value;
+    }
+    group.acknowledged = null;
+  };
+
+  // Acknowledgments advance the revision even if the user has already edited
+  // again. Only the latest one can update the controls or show Saved.
+  const saveSnapshot = async () => {
+    const sentSequence = sequence;
+    const body = new URLSearchParams(new FormData(form));
+    // Only an explicit Next action may raise the saved navigation checkpoint.
+    body.set("navigation_action", navigationAction);
+    status.textContent = "Saving…";
+    const response = await fetch(form.dataset.autosave, {
+      method: "POST", body, credentials: "same-origin", headers: {"Accept": "application/json"}
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      // A validation refusal did not advance the revision. If the user
+      // already edited again, let the drain loop validate the new input.
+      if (response.status === 400 && data.fields && sequence !== sentSequence) return;
+      if (sequence === sentSequence) fieldErrors(data.fields);
+      if (response.status === 409) conflict = true;
+      throw new Error(data.error || `Save failed (${response.status}). Reload if your session expired.`);
+    }
+    if (data.entry_id !== body.get("entry_id") || data.revision !== Number(body.get("revision")) + 1 ||
+        !Number.isSafeInteger(data.revision) || !Number.isSafeInteger(data.completed) ||
+        !Number.isSafeInteger(data.total) || !Number.isSafeInteger(data.navigation_progress) ||
+        data.navigation_progress < 0 || data.navigation_progress > data.total || data.completed < 0 || data.completed > data.total ||
+        typeof data.updated_at !== "string" || typeof data.increase !== "boolean" ||
+        groups.some(group => group.inputs.some(input => typeof data[input.name] !== "string"))) {
+      throw new Error("Invalid server acknowledgment.");
+    }
+    revision.value = String(data.revision);
+    document.querySelectorAll("[data-entry-state]").forEach((element) => {
+      if (element.dataset.entryState === data.entry_id) element.textContent = data.measurement_display;
+    });
+    document.getElementById("workout-progress").value = data.navigation_progress;
+    if (data.completed !== 0) document.getElementById("all-skipped-confirmation").hidden = true;
+    document.getElementById("confirmed-at").textContent = data.updated_at;
+    if (sequence === sentSequence) {
+      cursor.value = String(data.current_position);
+      navigationAction = "";
+      for (const group of groups) {
+        group.acknowledged = {raw: body, data};
+        normalize(group);
+      }
+      const increase = form.elements.namedItem("increase");
+      if (document.activeElement !== increase) increase.checked = data.increase;
+      fieldErrors();
+      dirty = false;
+      status.textContent = "✓ Saved";
+      status.dataset.state = "saved";
+      document.getElementById("save-error").hidden = true;
+    } else {
+      status.textContent = "Saving newer changes…";
+    }
+  };
+
+  const drain = async () => {
+    try {
+      while (dirty) await saveSnapshot();
+      return true;
+    } catch (error) {
+      // A rejected Next must not accidentally advance the checkpoint
+      // when a later edit triggers an ordinary autosave.
+      navigationAction = "";
+      cursor.value = String(document.getElementById("workout-progress").value);
+      status.textContent = "Save failed";
+      status.dataset.state = "error";
+      const detail = document.getElementById("save-error");
+      detail.hidden = false;
+      detail.textContent = `Not saved: ${error.message} Your input is still visible; earlier confirmed saves are retained. Stay here and retry Save draft, or reload after copying unsaved input.`;
+      return false;
+    }
+  };
+
   const flush = (position = null, action = "") => {
     // Serialize fetches; edits typed while awaiting a response are saved next.
     // Never replace newer local text with a normalized response for older text.
@@ -88,88 +186,25 @@
     if (draining) return draining;
     // All callers share one draining promise. Debounce, navigation and Finish
     // cannot accidentally issue concurrent requests with the same revision.
-    draining = (async () => {
-    while (dirty) {
-      const sentSequence = sequence;
-      const body = new URLSearchParams(new FormData(form));
-      // Only an explicit Next action may raise the saved navigation checkpoint.
-      body.set("navigation_action", navigationAction);
-      status.textContent = "Saving…";
-      pending = (async () => {
-        try {
-          const response = await fetch(form.dataset.autosave, {
-            method: "POST", body, credentials: "same-origin", headers: {"Accept": "application/json"}
-          });
-          const data = await response.json().catch(() => ({}));
-          if (!response.ok) {
-            fieldErrors(data.fields || {});
-            if (response.status === 409) conflict = true;
-            throw new Error(data.error || `Save failed (${response.status}). Reload if your session expired.`);
-          }
-          if (!Number.isSafeInteger(data.revision) || !Number.isSafeInteger(data.completed) ||
-              !Number.isSafeInteger(data.total) || !Number.isSafeInteger(data.navigation_progress) ||
-              data.navigation_progress < 0 || data.navigation_progress > data.total || data.completed < 0 || data.completed > data.total ||
-              typeof data.updated_at !== "string") throw new Error("Invalid server acknowledgment.");
-          revision.value = String(data.revision);
-          document.querySelectorAll("[data-entry-state]").forEach((element) => {
-            if (element.dataset.entryState === data.entry_id) element.textContent = data.measurement_display;
-          });
-          document.getElementById("workout-progress").value = data.navigation_progress;
-          if (data.completed !== 0) document.getElementById("all-skipped-confirmation").hidden = true;
-          document.getElementById("confirmed-at").textContent = data.updated_at;
-          if (sequence === sentSequence) {
-            cursor.value = String(data.current_position);
-            navigationAction = "";
-            for (const name of ["weight", "minutes", "seconds"]) {
-              const input = form.elements.namedItem(name);
-              if (input) {
-                // SQLite may acknowledge a normalized weight during typing.
-                // Retain that validated result, but never touch focused text or
-                // its selection. Other measurement behavior stays unchanged.
-                if (name === "weight") acknowledgedWeight = {raw: body.get(name), value: data[name]};
-                if (name !== "weight" || document.activeElement !== input) input.value = data[name];
-              }
-            }
-            form.elements.namedItem("increase").checked = data.increase;
-            fieldErrors();
-            dirty = false;
-            status.textContent = "✓ Saved";
-            status.dataset.state = "saved";
-            document.getElementById("save-error").hidden = true;
-          } else {
-            status.textContent = "Saving newer changes…";
-          }
-          return true;
-        } catch (error) {
-          status.textContent = "Save failed";
-          status.dataset.state = "error";
-          const detail = document.getElementById("save-error");
-          detail.hidden = false;
-          detail.textContent = `Not saved: ${error.message} Your input is still visible; earlier confirmed saves are retained. Stay here and retry Save draft, or reload after copying unsaved input.`;
-          return false;
-        }
-      })();
-      const saved = await pending;
-      pending = null;
-      if (!saved) return false;
-    }
-    return true;
-    })().finally(() => { draining = null; });
+    draining = drain().finally(() => { draining = null; });
     return draining;
   };
 
-  const weight = form.elements.namedItem("weight");
-  if (weight) weight.addEventListener("blur", () => {
-    // Only use a successful server result for exactly this raw text. Pending
-    // edits flush through the same revision/validation path; invalid text stays.
-    if (acknowledgedWeight && acknowledgedWeight.raw === weight.value) weight.value = acknowledgedWeight.value;
-    else void flush();
-  });
+  for (const group of groups) {
+    for (const input of group.inputs) {
+      input.addEventListener("blur", event => {
+        if (group.acknowledged) normalize(group, event.relatedTarget);
+        else if (!group.inputs.includes(event.relatedTarget)) void flush();
+      });
+    }
+  }
 
   form.querySelectorAll("[name=weight],[name=minutes],[name=seconds],[name=increase],[data-actual-reps],[data-set-input]").forEach((input) => {
     input.addEventListener("input", () => {
       // Mark unsaved immediately, not only once the debounce request begins.
-      if (input === weight) acknowledgedWeight = null;
+      for (const group of groups) {
+        if (group.inputs.includes(input)) group.acknowledged = null;
+      }
       dirty = true;
       sequence += 1;
       status.textContent = conflict ? "Save failed" : "Unsaved";
@@ -216,6 +251,6 @@
   window.addEventListener("beforeunload", (event) => {
     // Closing a browser cannot guarantee an in-flight request reached SQLite.
     // Warn on unsaved input; never label it Saved before acknowledgment.
-    if (dirty || pending) { event.preventDefault(); event.returnValue = ""; }
+    if (dirty) { event.preventDefault(); event.returnValue = ""; }
   });
 })();

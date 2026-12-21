@@ -321,3 +321,60 @@ def test_garmin_unexpected_failure_is_safe_and_retry_recovers(release_page, view
         assert [r[0] for r in rows] == [220500, 220500]
         assert db.execute("SELECT count(*) FROM body_weights WHERE person_id=?", (x["other"],)).fetchone()[0] == 0
     assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+
+
+def test_body_weight_validation_and_garmin_retry_feedback(release_page):
+    """Keyboard correction and a delayed, failed mock request use accessible status."""
+    from datetime import timedelta
+    from threading import Event
+    from workout_tracker import garmin as g
+
+    page, base, x = release_page
+    page.set_viewport_size({"width": 390, "height": 844})
+    person = x["person"]
+    page.goto(base + f"/people/{person}/weight")
+    weight = page.get_by_role("textbox", name="Weight (lb)", exact=True)
+    weight.fill("1e999999")
+    weight.press("Enter")
+    pw.expect(weight).to_have_attribute("aria-invalid", "true")
+    pw.expect(weight).to_have_accessible_description("Enter a positive body weight in pounds with at most three decimal places.")
+    weight.fill("123.456")
+    weight.press("Enter")
+    pw.expect(page.get_by_text("123.456 lb", exact=True)).to_be_visible()
+    assert weight.get_attribute("aria-invalid") is None
+
+    page.goto(base + f"/people/{person}/garmin")
+    page.locator("[name=api_key]").fill("synthetic-a")
+    page.get_by_role("button", name="Connect and verify").click()
+    pw.expect(page.get_by_text("Scheduler network access is unverified.", exact=False)).to_be_visible()
+    finish = Event()
+
+    def delayed(*args, **kwargs):
+        assert finish.wait(10)
+        raise g.GarminError("Garmin is temporarily offline.")
+
+    with patch.object(g, "request", side_effect=delayed) as remote:
+        sync = page.get_by_role("button", name="Sync Now", exact=True)
+        try:
+            # Playwright waits for native navigation before resolving a new
+            # locator. Inspect the departing page in the same browser task.
+            pending = sync.evaluate("""button => {
+                button.click();
+                const status = button.form.querySelector('[role="status"]');
+                let blocked = false;
+                button.form.addEventListener("submit", event => {
+                    blocked = event.defaultPrevented;
+                }, {once: true});
+                button.click();
+                return [status.innerText, status.checkVisibility(),
+                        button.getAttribute("aria-disabled"), blocked];
+            }""")
+            assert pending == ["Synchronizing Garmin weights…", True, "true", True]
+        finally:
+            finish.set()
+        pw.expect(page.get_by_role("alert")).to_contain_text("temporarily offline")
+        assert remote.call_count == 1
+    later = g.w.now() + timedelta(minutes=16)
+    with patch.object(g.w, "now", return_value=later):
+        page.get_by_role("button", name="Retry synchronization").click()
+    pw.expect(page.get_by_text("Garmin synchronization complete: 2 new or updated measurements.")).to_be_visible()

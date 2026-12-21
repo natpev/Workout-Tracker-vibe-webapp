@@ -29,12 +29,20 @@ if [[ "$ACTION" == install ]]; then
     # Explicit privilege boundary: this installer writes systemd units/host files.
     exec bash "$ROOT_DIR/app/deployment/install_updater_service.sh" --root "$ROOT_DIR" "${INSTALL_ARGS[@]}"
 fi
-PYTHON="$ROOT_DIR/updater/venv/bin/python"
-[[ -x "$PYTHON" && -d "$ROOT_DIR/updater/runtime/workout_updater" ]] || {
+# Keep pre-1.2 installations usable. New installers switch one complete
+# environment and runtime together. Never fall back from a broken selection.
+SERVICE="$ROOT_DIR/updater"
+if [[ -L "$SERVICE/current" || -e "$SERVICE/current" ]]; then
+    SERVICE="$(cd -- "$SERVICE/current" && pwd -P)"
+fi
+PYTHON="$SERVICE/venv/bin/python"
+[[ -x "$PYTHON" && -d "$SERVICE/runtime/workout_updater" ]] || {
     echo 'Host updater is not installed. First run --install-service with --lan-address and --app-url; see deployment/README.md.' >&2
     exit 1
 }
-export PYTHONPATH="$ROOT_DIR/updater/runtime"
+# Avoid importing the checkout in preference to the installed host package.
+cd -- "$SERVICE/runtime"
+export PYTHONPATH="$SERVICE/runtime"
 # Only fixed subcommands/options can reach the engine; no eval or shell strings.
 case "$ACTION" in
     check|status) exec "$PYTHON" -m workout_updater "$ACTION" --root "$ROOT_DIR" ;;

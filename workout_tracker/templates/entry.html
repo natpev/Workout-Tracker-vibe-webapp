@@ -2,6 +2,8 @@
    Edits a routine configuration, not an actual workout. Permanent exercise ID
    stays fixed; switching mode clears incompatible settings server-side. #}
 {% extends 'base.html' %}
+{% block title %}Routine Exercise{% endblock %}
+
 {% from 'macros.html' import security, configuration with context %}
 {% block content %}
 <h1>Edit {{ item.name }}</h1>

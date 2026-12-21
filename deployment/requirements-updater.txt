@@ -1,0 +1,10 @@
+# SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
+# Linux host only. Click CLI and Flask read-only status listener including their
+# runtime dependencies. Keep application, PDF and test tools out of this venv.
+blinker==1.9.0
+click==8.5.0
+Flask==3.1.2
+itsdangerous==2.2.0
+Jinja2==3.1.6
+MarkupSafe==3.0.4
+Werkzeug==3.1.9

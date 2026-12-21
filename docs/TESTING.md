@@ -198,3 +198,54 @@ schema-13→14 configuration/credential preservation, Ego backup/restore/downloa
 fresh Compose/browser/restart, legacy upgrade compatibility, both Garmin transport
 regressions and the actual v4 host-updater migration. These replay cases are not
 added to the 985 distinct-test total.
+
+## Continuous integration
+
+[Workout Tracker checks](../.github/workflows/quality.yml) runs on each branch
+push, including main. Three Ubuntu jobs cover Python syntax, Ruff, the complete
+backend suite (including release metadata, migrations, configuration preservation
+and updater recovery), Chromium and Docker. The Docker job compares packaged
+release metadata with the checkout. Branch smoke tests cover startup refusal,
+Compose, schema-14 migration and recovery, mocked Garmin and a code-only v4 update.
+Main and manual runs include the full Docker suite. Run the complete local
+container-enabled command above before merging. Once the workflow is on main,
+**Actions → Workout Tracker checks → Run workflow** also lets you run the full
+suite on a release branch.
+
+The jobs use temporary synthetic storage, a non-root runner, local Docker and a
+Playwright-managed browser. They require no home server, production credentials or
+pull request. They publish no test data or images.
+
+## Version 1.2.0 verification
+
+Release checks used Debian 13, Python 3.12.14, local Chromium and the managed
+rootless Docker daemon. All storage and Garmin credentials were synthetic.
+
+The complete backend run passed **870 cases**, including candidate migrations,
+configuration preservation, NULL/zero history, backup/restore/download, corruption,
+foreign keys, audit consistency, Garmin races and updater recovery. The complete
+Docker run passed **34 cases**, including real container replacements, schema-14
+storage, compatible v4 updates, failure recovery and Compose restart persistence.
+
+The Chromium run initially passed 153 cases and failed six large-icon cases.
+Those fixtures migrated schema 11 to 12 after starting their server. The new
+worker-generation safeguard correctly required a restart and left appearance
+controls unavailable. Those fixtures now migrate before server startup, matching
+the supported maintenance procedure. All six replay cases passed. The final distinct result is **159 Chromium
+cases passed**, with no unresolved failures or skips. The cases were replayed without
+weakening their upload, preservation, accent or responsive assertions. See the
+release verification report for final results.
+
+New Chromium checks cover migrated drafts, focused inputs and stale autosave
+responses, accessible error relationships, overlapping chart points, Ego preview
+Retry and complete Progress-filter round trips through correction and deletion.
+The retained suite covers portrait/landscape phones, tablets, desktop and both
+themes. No physical iPhone/Safari, live Garmin account or home server was tested.
+
+The README was reviewed against current features, real CLI flags, Compose,
+installation, recovery, filenames and local links. Commands were checked against
+Compose and Bash syntax without running them on a production server. The
+beginner opening and full disclosure remain. Release notes are version-matched
+plain-English claims in releases/1.2.0.json. No database schema change is needed.
+See [PERFORMANCE.md](PERFORMANCE.md) for before/after timings, percentiles,
+workloads and measurement limits.

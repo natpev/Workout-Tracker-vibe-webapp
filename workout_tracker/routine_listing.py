@@ -20,7 +20,7 @@ def completion_label(day):
     return f'{MONTHS[chosen.month - 1]} {chosen.day}, {chosen.year}'
 
 
-def selectable_routines(db, person_id):
+def selectable_routines(db, person_id, *, snapshots=None):
     """Return active owned cards with their last date, newest first, then name for ties.
 
     Use actual workout dates and live completion/historical occurrence times,
@@ -37,7 +37,9 @@ def selectable_routines(db, person_id):
     if version >= 4:
         # Reuse the validated read layer so append-only corrections are honored;
         # it already excludes drafts, discards and unsaved historical preparations.
-        completed = [parent for parent, _ in history.all_completed(db, person_id)]
+        if snapshots is None:
+            snapshots = history.all_completed(db, person_id)
+        completed = (parent for parent, _ in snapshots)
     elif version == 3:
         # Retained schema 3 has live sessions but no historical/audit tables.
         completed = db.execute(

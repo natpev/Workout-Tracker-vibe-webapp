@@ -4,7 +4,7 @@
 >
 > This application was built with a healthy dose of AI, questionable amounts of confidence, and minimal human supervision. It appears to work, but don’t mistake that for a warranty. Use at your own risk, and keep backups. Not an independent audit. Commands below are for the operator, not deployment performed by Codex.
 
-Application **1.1.1**, full-feature schema **14**. Existing schema-13 storage requires an explicitly confirmed candidate migration to 14, preserving original storage and all configured exercise/routine values. This release needs no new host-service refresh after Phase 12 setup; use normal browser installation. If the host service predates Phase 12, use the [one-time host upgrade](#phase-12-host-service-upgrade). Schema-12 installations need an explicitly confirmed separate-candidate migration to 14. See [upgrade prerequisites](../docs/UPGRADING.md) for older installations. The application remains
+Application **1.2.0**, full-feature schema **14**. Existing schema-13 storage requires an explicitly confirmed candidate migration to 14, preserving original storage and all configured exercise/routine values. This release needs no new host-service refresh after Phase 12 setup; use normal browser installation. If the host service predates Phase 12, use the [one-time host upgrade](#phase-12-host-service-upgrade). Schema-12 installations need an explicitly confirmed separate-candidate migration to 14. See [upgrade prerequisites](../docs/UPGRADING.md) for older installations. The application remains
 **http://10.0.69.9:8000**. It is intentionally passwordless: every person who can
 reach it may confirm updates or permanent deletion. Network isolation is the trust
 boundary. No accounts, administrator passwords, login, HTTPS, certificates or
@@ -23,7 +23,7 @@ reverse proxy are installed. Retain trusted-host checks, CSRF and confirmations.
 - Unit: `/etc/systemd/system/workout-tracker-updater.service`
 
 Initial SSH/root access is required once. The host needs Linux/systemd, Python
-3 with venv/pip support (3.12 tested), Git, Docker Engine/Compose, standard Linux
+3.10 or newer with venv/pip support (3.12 tested), Git, Docker Engine/Compose, standard Linux
 utilities and enough free disk space. Install the distribution's Python/venv
 packages if missing (for the reported Python 3.12 ensurepip error on Debian/Ubuntu,
 run `apt update` and `apt install python3.12-venv` as root, then rerun the installer;
@@ -61,7 +61,7 @@ For emergency updates, use the same protected host engine through v4:
 bash /root/WorkoutTracker/app/deployment/update_workout_tracker_v4.sh
 ```
 
-It displays approved 1.1.1 and prompts **MIGRATE 14** if necessary. Review explicitly.
+It displays approved 1.2.0 and prompts **MIGRATE 14** if necessary. Review explicitly.
 No-update checks perform no copy/migration. A confirmed update makes a verified
 backup, preserves original database/image/selection, builds, migrates a separate
 candidate and verifies health. Parent .env is privately copied with identical
@@ -116,6 +116,37 @@ For a service upgrade, explicitly rerun `--upgrade-service` with the same LAN
 address/app URL. It refuses overlapping operations and never performs privileged
 installation implicitly during app startup or a normal page view.
 
+## Service replacement and recovery
+
+The installer from the 1.2.0 checkout builds a separate private
+`updater/release-…` directory. It installs only the CLI and read-only status
+server dependencies, checks the approved clean checkout and Compose settings,
+and exercises the status application before stopping the existing host service.
+Leave room for both copies. The updater operation lock blocks concurrent
+check/install jobs through the handoff. A normal application update requires
+no service replacement or configuration changes.
+
+A successful switch selects the new environment and runtime together through
+`updater/current`. Both the systemd unit and v4 use that selection. Earlier
+installations keep their original `updater/runtime` and `updater/venv`. The
+installer checks the service process, a real Unix status request and the private
+HTTP status endpoint before reporting success.
+
+- If preparation fails, the working service stays up. Correct the reported
+  issue and retry the explicit installation.
+- If activation fails or receives a normal interruption, the installer attempts
+  to restore the previous selection, unit and settings, then starts and checks
+  the previous service if it was running. Even successful rollback returns an
+  installation error. Check the message and use the SSH commands below.
+- Power loss, a hard kill, disk faults or systemd failure can prevent rollback.
+  Keep the private `release-…/previous/` record, which includes the old files
+  where present and a `selection.json` describing the prior state. Inspect
+  the current link, unit, status and journal first. Once the fault is corrected,
+  retry the explicit service upgrade from clean approved main with your existing
+  private addresses. If the selections are unclear, get operator help before
+  proceeding. Preserve all retained versions and logs. Do not initialize,
+  migrate or restore workout storage to fix a service installation.
+
 ## Emergency SSH checks and failure recovery
 
 ```sh
@@ -164,9 +195,9 @@ silently by the updater. Backups, retained databases and old images are not prun
 This application was built with a healthy dose of AI, questionable amounts of confidence, and minimal human supervision. It appears to work, but don’t mistake that for a warranty. Use at your own risk, and keep backups.
 
 This procedure is needed only once for hosts not yet refreshed for Phase 12.
-Version 1.1.1 does not change that host protocol; do not repeat this procedure if already refreshed.
+Version 1.2.0 does not change that host protocol; do not repeat this procedure if already refreshed.
 
-Application **1.1.1 / target schema 14** uses the same host protocol. The
+Application **1.2.0 / target schema 14** uses the same host protocol. The
 service refresh itself never migrates storage or replaces running containers.
 No new refresh is needed when this capability is already installed.
 
@@ -199,13 +230,13 @@ migrate or replace workout storage/containers. The installer refuses an active
 update lock. Root needs the distribution's matching Python venv package and Git
 credentials as previously documented.
 
-Then use browser Check → review What's New in v1.1.1 → confirm → Install, or:
+Then use browser Check → review What's New in v1.2.0 → confirm → Install, or:
 
 ```bash
 bash /root/WorkoutTracker/app/deployment/update_workout_tracker_v4.sh
 ```
 
-Verify http://10.0.69.9:8000/health/ready reports app_version 1.1.1 and schema 14;
+Verify http://10.0.69.9:8000/health/ready reports app_version 1.2.0 and schema 14;
 verify the independent http://10.0.69.9:8001/status page has readable release notes
 and a non-wrapping, internally scrollable live console. Make a new verified backup.
 For a new installation, use --install-service instead of --upgrade-service after
@@ -282,11 +313,11 @@ explain what SQLite backups omit and the audit-preservation rules.
 cd /root/WorkoutTracker/app
 docker compose --env-file ../.env ps
 docker compose --env-file ../.env exec -T web python -c \
-  'import json,urllib.request; r=json.load(urllib.request.urlopen("http://127.0.0.1:8000/health/ready",timeout=10)); print(r); assert r==dict(status="ready",app_version="1.1.1",schema_version=14)'
+  'import json,urllib.request; r=json.load(urllib.request.urlopen("http://127.0.0.1:8000/health/ready",timeout=10)); print(r); assert r==dict(status="ready",app_version="1.2.0",schema_version=14)'
 ```
 
 Make a new verified schema-14 backup after success. Older-schema backups remain
-retained but cannot silently downgrade 13. Ordinary startup never migrates.
+retained but cannot silently downgrade 14. Ordinary startup never migrates.
 
 ## Verification limits
 

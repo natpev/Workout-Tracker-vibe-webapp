@@ -2,6 +2,8 @@
    Flask renders shared permanent definitions; rename applies to all reuse.
    Schema 6 offers a dedicated household impact preview for permanent deletion; older schemas retain archival behavior. #}
 {% extends 'base.html' %}
+{% block title %}Exercise Library{% endblock %}
+
 {% from 'macros.html' import security, configuration with context %}
 {% block content %}{% set exercise_labels=labels_for_exercises(exercises) %}
 <h1>Exercise Library</h1>

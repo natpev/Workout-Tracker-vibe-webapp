@@ -48,3 +48,9 @@ icon, identity, workout and audit stays unchanged. No startup migration occurs;
 existing schema-11 installations retain small-icon support and receive an upgrade
 message for larger uploads. See [schema 12](SCHEMA_12.md) and the
 [patch verification](UPGRADING.md).
+
+### Reading a page of illustrations
+
+Version 1.2.0 fetches only the exercise IDs displayed on the page. It prepares
+each needed default once per call and validates custom artwork on each read.
+No saved SVG is rewritten. Full storage checks still validate all stored icons.

@@ -1,6 +1,8 @@
 <!-- SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
      Settings receives safe external metadata from Flask; forms require CSRF. -->
-{% extends 'base.html' %}{% block content %}
+{% extends 'base.html' %}
+{% block title %}Settings{% endblock %}
+{% block content %}
 {% if request.endpoint=='settings.administration' %}<h1>Administration</h1><p>Trusted LAN: everyone who can reach the application can use these controls.</p><p><a href="{{ url_for('settings.index',person_id=person.id if person else none) }}">Personal appearance</a></p>
 <section><h2>Application Updates</h2><a class="pill" href="{{ url_for('updates.index',person_id=person.id if person else none) }}">Application Updates</a></section>
 {% else %}<h1>Settings</h1>

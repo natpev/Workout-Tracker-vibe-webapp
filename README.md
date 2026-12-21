@@ -15,10 +15,10 @@ This application was built with a healthy dose of AI, questionable amounts of co
 [Updating the application](#updating-the-application). Never initialize an existing
 database again, delete its storage, or overwrite its configuration to update it.
 
-Current application: **1.1.1**. Database schema: **14**. This patch improves the
-three-screen **Ego Lifts** workflow. Existing schema-14 installations need no
-migration. Automatic workout skips, previous-performance reminders, protected
-exercise settings and Garmin rounding from v1.1.0 remain available.
+Current application: **1.2.0**. Database schema: **14**. Existing schema-14
+installations need no migration or configuration changes. Version 1.2.0 speeds up
+routine selection, workout entry and history, especially for larger logs. See
+[the measured results](docs/PERFORMANCE.md) for timings with synthetic records.
 
 Existing schema-13 installations require an explicitly confirmed migration to a
 **separate schema-14 database candidate**. The original remains untouched. The
@@ -42,7 +42,7 @@ and change their data; person selection is not a login.
 
 Tests use Linux x86-64, disposable Docker containers and Chromium. We have not
 tested a clean physical server installation, ARM/Raspberry Pi, server reboot,
-your firewall, or a physical iPhone/Safari. See [actual release testing and limits](RELEASE_1_0_0_TEST_REPORT.md).
+your firewall, or a physical iPhone/Safari. See [release testing and limits](docs/TESTING.md).
 
 ### 2. Connect to the server and install the required software
 
@@ -201,7 +201,7 @@ Verify the actual application inside the container:
 
 ```sh
 docker compose --env-file ../.env exec -T web python -c \
-  'import json,urllib.request; r=json.load(urllib.request.urlopen("http://127.0.0.1:8000/health/ready",timeout=10)); print(r); assert r==dict(status="ready",app_version="1.1.1",schema_version=14)'
+  'import json,urllib.request; r=json.load(urllib.request.urlopen("http://127.0.0.1:8000/health/ready",timeout=10)); print(r); assert r==dict(status="ready",app_version="1.2.0",schema_version=14)'
 ```
 
 If startup is still in progress, retry after a few seconds. Both containers use
@@ -214,7 +214,7 @@ stopped until you run `up -d` again. Reboot behavior on your server needs checki
 In a browser on the same trusted home network, open **http://192.168.1.100:8000**,
 substituting your server address. Do not use `localhost` on your phone: that means
 the phone itself. The People screen should appear. Settings/About and the footer
-should report **1.1.1 / database 14**. Check all three themes in Settings.
+should report **1.2.0 / database 14**. Check all three themes in Settings.
 
 Your router, server and any VM firewall must allow TCP 8000 from trusted LAN
 devices only. Docker publishing can bypass ordinary UFW rules; use Docker-aware
@@ -267,8 +267,10 @@ never prefilled results. Empty measurement inputs show a dash as a placeholder.
 
 Zero weight and zero reps are valid; duration must be positive. Blank never means
 zero. Extra exercise-weight decimals truncate to one place: 40.99 becomes 40.9.
-Typing stays untouched during autosave; weight formats on blur or Next. Seconds
-above 59 normalize into minutes. **Next** advances the navigation bar; typing,
+Autosave leaves the active field and cursor alone, even in an older resumed draft.
+You can type 90 seconds without interruption. The app can then show 1 minute
+30 seconds after you leave the duration fields or navigate. Validation messages
+identify the input and set that need attention. **Next** advances the navigation bar; typing,
 autosave and Back do not. Finishing turns untouched sets into saved NULL skips.
 An exercise with no completed sets has no recorded weight or lifting contribution,
 even if you typed a weight. An entirely skipped workout still needs confirmation.
@@ -313,6 +315,8 @@ independent. Routine copying shares exercise IDs but copies configuration only,
 never measurements or completion history. Deleting a routine preserves history.
 **Delete Exercise** is different: its confirmed impact review permanently erases
 that exercise identity/history across all people. Read the preview carefully.
+If settings or records change while the review is open, reopen it and check the
+current impact before confirming.
 
 Start and End illustrations each allow **300 KiB (307,200 bytes)** of passive SVG.
 Unsafe/oversized/over-complex uploads preserve the previous image. Removing a
@@ -321,7 +325,9 @@ custom illustration restores the default. See [SVG rules](docs/EXERCISE_ICONS.md
 ## Ego Lifts
 
 Use **History → Ego History**, the third tab beside History and Progress, to filter,
-correct or delete attempts. Ego records remain separate from regular workouts.
+correct or delete attempts. Filtering, paging, correcting and deleting lifts
+preserve your Progress exercise and date range. Personal records include attempts
+on other pages. If an exercise preview fails, press **Retry**.
 
 Below your routine cards, press **Start Ego Lift**. Choose an exercise from the
 alphabetical dropdown, review its artwork and your last five attempts, then press
@@ -342,6 +348,10 @@ stays 2 × 15. Deliberate edits and confirmed Update My Routines still work norm
 
 ## Workout history and progress
 
+Workout History, Ego History and the Weight list show 25 records per page.
+**Previous** and **Next** keep your filters. The body-weight chart covers the
+selected date range across pages.
+
 History uses the date the workout occurred, newest first. Date/routine/exercise
 filters are person-specific. Enter older workouts using **Enter historical
 workout**; this does not interfere with an active draft. Unknown historical time
@@ -353,6 +363,11 @@ three calendar months in the configured time zone. Selections survive refresh an
 exercise changes. Weight, actual reps and actual set duration use separate charts
 with dates/units/tooltips and accessible data. Incompatible configurations remain
 separate. Skips stay visible in history but are never plotted as zero.
+
+Use Tab to reach chart points, arrow keys or repeated taps to inspect overlapping
+measurements, and Escape to close a tooltip. Older actual reps now appear in
+Progress, including zero. Correction details show the changes saved in the audit.
+**Not recorded** means the workout has no saved Increase Next Time choice.
 
 Old workouts retain their original representation. A historical exercise-level
 duration is never divided across sets. Unknown legacy set status stays unknown.
@@ -404,6 +419,10 @@ After updating, use **Sync Now**; an abandoned attempt can be retried after five
 minutes. Errors normally defer retries for 15 minutes; respect a later displayed
 next attempt if Garmin requests it. Do not disconnect or erase data to clear a failure.
 
+If you choose **Disconnect** or start another connection while verification is
+pending, the older response cannot change the newer choice. An enabled schedule
+does not prove the scheduler can reach Garmin. Check the last successful sync.
+
 For automatic sync only, change `WORKOUT_SCHEDULER_NETWORK_MODE=none` to `bridge`
 in `/root/WorkoutTracker/.env`, then during a planned maintenance window run:
 
@@ -431,13 +450,25 @@ zero stays 0, absent exercises stay blank. Durations use total minutes:seconds.
 **History → Workout Reports** creates a locally generated PDF or detailed CSV for
 a selected date range. Reports include lifting estimates, set results, training
 frequency, compatible records, weight progress and the preceding equal-length
-period comparison. Historical assumptions/unknown set detail are labeled.
+period comparison. For dates too early to have a full preceding period the PDF
+shows **Unavailable**. Historical assumptions/unknown set detail are labeled.
 Detailed CSV is a separate stable format, one new set per row, with workout and
 exercise IDs, status, actual values, targets and origin labels. Legacy durations
 remain exercise-level. Both exports use effective corrections, person isolation,
 UTF-8 quoting and spreadsheet-formula protection. Generated reports are not stored.
 
 ## Backups, database downloads and restoring data
+
+Ordinary pages check the selected database, version and structure without
+reading every historical record. Startup, readiness checks, backups, restores
+and downloads still run comprehensive checks. Damage in unrelated records may
+first appear during those checks. If verification fails, stop recording and
+[check storage](docs/STORAGE.md) before continuing. Never initialize over it.
+To check the existing installation from the application folder, run
+
+```sh
+docker compose --env-file ../.env run --rm --no-deps web python -m workout_tracker check-storage --data-root /var/lib/workout-tracker
+```
 
 **Settings → Administration → Backup Now** creates a verified database backup.
 Automatic backups start disabled. Configure their schedule explicitly and check
@@ -464,12 +495,18 @@ verified backup and protect the complete storage tree before updating.
 Open **Settings → Application Updates → Check for Updates**. Read the release
 notes, confirm installation and any required schema migration, then Install.
 The independent status tab stays available while the app restarts. After success,
-verify Settings/footer and `/health/ready`: **1.1.1 / schema 14 / ready**. Make a new
+verify Settings/footer and `/health/ready`: **1.2.0 / schema 14 / ready**. Make a new
 verified backup. Existing schema-12/13 installations require candidate migration to 14.
 
 Your already upgraded Phase 12 independent updater supports this release; a new
 updater script is not required. Changing Flask containers alone never upgrades
 the independent host service.
+
+When you explicitly replace the host service using this release’s installer, it
+prepares the replacement while the old updater runs. If activation fails, it
+tries to restore and verify the previous service. A failed installation still
+needs attention. Follow [service recovery](deployment/README.md#service-replacement-and-recovery)
+and keep the recovery files. Do not restore workout data to fix an updater error.
 
 ### One-time independent updater installation
 
@@ -552,7 +589,7 @@ internet; only optional Garmin/updates/dependency installation need it.
 
 Backups on the same disk are not disaster recovery. Preserve private external
 configuration separately. No physical iPhone/Safari, ARM hardware, server firewall
-or reboot claims are made; see [actual verification](RELEASE_1_0_0_TEST_REPORT.md).
+or reboot claims are made; see [actual verification](docs/TESTING.md).
 
 ## Technical/developer information
 

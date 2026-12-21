@@ -6,7 +6,7 @@ This application was built with a healthy dose of AI, questionable amounts of co
 
 ## Product and release
 
-Version 1.1.1 / schema 14 is a private home-server Flask/SQLite application for
+Version 1.2.0 / schema 14 is a private home-server Flask/SQLite application for
 multiple household people. It is passwordless trusted-LAN software, not public
 hosting or a security boundary between household members. Ordinary workouts/history
 work offline; optional Garmin and application updates need internet. Docker Compose
@@ -227,6 +227,26 @@ checks health and preserves recovery inputs. Failed migration keeps original;
 after schema activation never restart an incompatible old image or silently restore.
 Live console remains bounded sanitized text, independent of Flask availability.
 Both browser and v4 remain supported; no application Docker socket access.
+
+## Maintenance behavior in 1.2.0
+
+- Ordinary database sessions verify the selected file, exact schema and identity
+  under lock. Workers follow only journaled restores and validate a newly observed
+  generation in full. Startup, readiness, integrity checks and maintenance retain
+  full scans. See [storage](docs/STORAGE.md).
+- The dashboard shares one person’s effective history for a request. Corrected
+  chronology drives paged history and previous performance. The three history
+  lists (workouts, Ego and body weight) use 25 rows with filter-preserving links.
+  Ego previews select at most five matching attempts in SQLite. Personal records
+  use all matching attempts. Body-weight windows use exact daily rolling sums.
+- Progress includes recorded legacy reps. Tooltips support keyboard traversal
+  and overlapping points. Autosave protects focused inputs, errors identify the
+  field or set, and browser titles describe the current page.
+- Signed deletion reviews cover defaults, routine settings, set and audit rows.
+  Connection requests reserve per-person intent before Garmin verification.
+  The host-service installer stages a separate environment, checks readiness
+  and attempts rollback of the service on failure.
+- See [performance](docs/PERFORMANCE.md) for the reproducible synthetic workloads.
 
 ## PERMANENT mandatory release requirements
 

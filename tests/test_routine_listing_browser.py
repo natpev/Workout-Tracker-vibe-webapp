@@ -5,6 +5,7 @@ Reuse the disposable schema-7 HTTP fixture, never a production installation.
 Only fixture completion data changes; no browser sorting script is introduced.
 """
 import pytest
+from workout_tracker import APP_VERSION
 from workout_tracker.storage import database_session
 from test_phase9 import phase9_root
 from test_phase10_browser import phase10_page
@@ -38,4 +39,4 @@ def test_sorted_cards_controls_refresh_and_all_themes(phase10_page, width):
         historical(db, person, never_z, '2026-11-07')
     page.reload()
     expect(page.locator('.routine-card h2')).to_have_text(['Zulu', 'Mixed', 'Older', 'alpha'])
-    expect(page.locator('footer')).to_contain_text('v1.1.1 · Database v7')
+    expect(page.locator('footer')).to_contain_text(f'v{APP_VERSION} · Database v7')

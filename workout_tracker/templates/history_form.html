@@ -1,7 +1,9 @@
 {# SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
    Shared review/correction form retains every raw value on expected errors.
    Existing atomic services remain the sole database writers. #}
-{% extends 'base.html' %}{% from 'macros.html' import security with context %}
+{% extends 'base.html' %}
+{% block title %}{{ "Correct Workout" if correction else "Enter Historical Workout" }}{% endblock %}
+{% from 'macros.html' import security with context %}
 {% from 'measurement_inputs.html' import inputs %}
 {% from 'historical_fields.html' import attributes,error,summary,clock_input,fold_input %}
 {% block content %}<h1>{{ 'Correct saved workout' if correction else 'Review historical workout' }}</h1><p>{{ workout.routine_name }}</p>

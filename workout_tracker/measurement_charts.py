@@ -4,6 +4,7 @@
 One exercise weight is plotted once. Repetition/duration points retain their set
 number and skip status; incompatible capability/basis combinations never merge.
 """
+
 from datetime import date
 
 
@@ -11,9 +12,16 @@ def append_series(groups, parent, row):
     """Append effective per-set points without multiplying durations by set count."""
     from .history import _day_fraction
 
-    caps = row["capabilities"]
+    # Pre-flex weight snapshots may have an ordered actual_reps_json array.
+    # The immutable status of each old set is unknown. Only its actual reps
+    # belong on the matching Weight + Repetitions axis. No targets or statuses
+    # are inferred; the separate legacy weight chart is already handled.
+    from .measurements import LEGACY
+
+    legacy = row.get("capabilities") is None
+    caps = LEGACY[row["measurement_type"]] if legacy else row["capabilities"]
     for bit, axis in ((1, "weight"), (2, "reps"), (4, "time")):
-        if not caps & bit:
+        if not caps & bit or (legacy and bit != 2):
             continue
         key = (
             row["exercise_id"],
@@ -39,7 +47,11 @@ def append_series(groups, parent, row):
                 targets=set(),
             ),
         )
-        if bit == 1:
+        if legacy:
+            values = [
+                (index, value, None) for index, value in enumerate(row["actual_reps"])
+            ]
+        elif bit == 1:
             performed = any(r["status"] == "completed" for r in row["sets"])
             values = [
                 (
@@ -55,18 +67,18 @@ def append_series(groups, parent, row):
                 for index, r in enumerate(row["sets"])
             ]
         for index, value, state in values:
-            prefix = f"Set {index+1}: " if index is not None else ""
+            prefix = f"Set {index + 1}: " if index is not None else ""
             if value is None:
                 label = prefix + ("Skipped" if state == "skipped" else "Not recorded")
             elif bit == 1:
-                label = f"{value//10}.{value%10} lb"
+                label = f"{value // 10}.{value % 10} lb"
             elif bit == 2:
                 label = prefix + str(value) + " reps"
             else:
-                label = prefix + f"{value//60}:{value%60:02d}"
+                label = prefix + f"{value // 60}:{value % 60:02d}"
             target = row["target_duration_seconds"] if bit == 4 else None
             target_label = (
-                f"{target//60}:{target%60:02d}" if target is not None else None
+                f"{target // 60}:{target % 60:02d}" if target is not None else None
             )
             if target is not None:
                 series["targets"].add(target)

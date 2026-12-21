@@ -2,6 +2,8 @@
    Renders one owned routine and typed items. Forms post CSRF and revision tokens
    to Flask; catalog validates ownership and writes one locked transaction. #}
 {% extends 'base.html' %}
+{% block title %}Edit Routine{% endblock %}
+
 {% from 'macros.html' import security, configuration with context %}
 {% block content %}{% set exercise_labels=labels_for_exercises(exercises) %}
 <h1>{{ routine.name }}</h1>

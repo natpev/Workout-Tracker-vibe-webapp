@@ -1,0 +1,13 @@
+{# SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
+   Keep the route's owner and only the validated list filters across page links. #}
+{% if page > 1 or has_next %}
+<nav class="primary-nav" aria-label="History pages">
+  {% if page > 1 %}
+    <a href="{{ url_for(request.endpoint, page=page-1, **dict(request.view_args, **page_args)) }}" rel="prev">Previous</a>
+  {% endif %}
+  <span aria-current="page">Page {{ page }}</span>
+  {% if has_next %}
+    <a href="{{ url_for(request.endpoint, page=page+1, **dict(request.view_args, **page_args)) }}" rel="next">Next</a>
+  {% endif %}
+</nav>
+{% endif %}

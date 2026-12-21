@@ -2,6 +2,8 @@
    Flask prepares separate numeric series. SVG is generated locally, with an
    accessible table retaining skipped rows; no CDN or cloud service. Local JavaScript adds accessible point tooltips. #}
 {% extends 'base.html' %}
+{% block title %}Exercise Progress{% endblock %}
+
 {% block content %}{% set exercise_labels=labels_for_choices(exercises) %}
 <h1>Exercise progress</h1>
 <script src="{{ url_for('static',filename='progress.js') }}" defer></script>
@@ -27,7 +29,15 @@
 <line x1="130" y1="40" x2="130" y2="220" class="chart-axis"/><line x1="130" y1="220" x2="660" y2="220" class="chart-axis"/>
 <text x="5" y="45">{{ chart.top_label }}</text><text x="80" y="222">{{ '0.0' if chart.kind=='weight' else '0' if chart.kind=='reps' else '0:00' }}</text><text x="130" y="250">{{ chart.points[0].date }}</text><text x="520" y="250">{{ chart.points[-1].date }}</text><text x="280" y="278">Workout date</text>
 {% if chart.target_y is defined and chart.target_y is not none %}<line x1="130" y1="{{ chart.target_y }}" x2="660" y2="{{ chart.target_y }}" class="chart-target"/><text x="140" y="{{ [chart.target_y-8,16]|max }}">Target {{ chart.target_label }} per set</text>{% endif %}
-<polyline points="{{ chart.line }}" class="chart-line"/>{% for point in chart.points %}<circle cx="{{ point.x }}" cy="{{ point.y }}" r="5" class="chart-point" tabindex="0" role="button" aria-label="{{ point.date }} {{ point.time|clock }} — {{ point.label }}" data-tooltip="{{ point.date }}{% if point.time %} · {{ point.time|clock }}{% endif %} · {{ point.label }}{% if point.target_label %} · target {{ point.target_label }} per set{% endif %}"><title>{{ point.date }} {{ point.time|clock or 'Time unknown' }} — {{ point.label }}</title></circle>{% endfor %}</svg>
+<polyline points="{{ chart.line }}" class="chart-line"/>
+{% for point in chart.points %}
+  {% set tooltip %}{{ point.date }} · {{ point.time|clock or 'Time unknown' }} · {{ point.label }}{% if point.target_label %} · target {{ point.target_label }} per set{% endif %}{% if chart.meaning %} · {{ chart.meaning }}{% endif %}{% if chart.weight_basis and chart.weight_basis != 'not_configured' %} · {{ basis_label(chart.weight_basis) }}{% endif %}{% endset %}
+  <circle cx="{{ point.x }}" cy="{{ point.y }}" r="5" class="chart-point" tabindex="0"
+          role="button" aria-label="{{ tooltip }}" data-tooltip="{{ tooltip }}">
+    <title>{{ tooltip }}</title>
+  </circle>
+{% endfor %}
+</svg>
 <div id="chart-tooltip-{{ chart_index }}" data-chart-tooltip class="chart-tooltip" role="tooltip" hidden></div>
 {% else %}<p>No performed measurements in this range. Skipped entries remain listed below.</p>{% endif %}
 <details><summary>Chart data (including skipped entries)</summary><ul>{% for record in chart.records %}<li><a href="{{ url_for('history.detail',person_id=person.id,workout_id=record.workout_id,**progress_context) }}">{{ record.date }} {{ record.time|clock or 'Time unknown' }}</a> — {{ record.label }}{% if record.target_label %} · target {{ record.target_label }} per set{% endif %}</li>{% endfor %}</ul></details></section>{% if chart.combined and chart.kind=='time' %}</section>{% endif %}

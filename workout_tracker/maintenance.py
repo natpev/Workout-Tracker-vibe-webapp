@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 from uuid import uuid4
 
 from . import operations as o
-from .storage import StorageError, storage_lock, _inspect_unlocked, _regular_file, _sync_directory, APPLICATION_ID, DIRECTORIES, _unique_object
+from .storage import StorageError, storage_lock, _inspect_unlocked, _regular_file, _sync_directory, APPLICATION_ID, DIRECTORIES, _unique_object, dataset_generation
 from .migrations import _digest, _write_manifest
 
 
@@ -90,15 +90,8 @@ def logical_check_connection(db,version):
     actual={tuple(r) for r in db.execute('SELECT id,person_id,live_session_id,historical_session_id FROM workout_registry')}
     if actual!=expected: raise StorageError('Workout registry verification failed.')
     for record in db.execute('SELECT id,person_id FROM workout_registry'):
-        parent,rows=h.original(db,record['person_id'],record['id'])
-        current=h.value_state(parent,rows)
-        h.validate_state(parent,rows,current)
-        for index,audit in enumerate(h.audit(db,record['person_id'],record['id']),1):
-            if audit['revision']!=index or audit['before']!=current:
-                raise StorageError('Correction audit chain verification failed.')
-            h.validate_state(parent,rows,audit['after'])
-            current=audit['after']
-        h.effective(db,record['person_id'],record['id'])
+        h.validate_chain(db, record["person_id"], record["id"])
+        h.effective(db, record["person_id"], record["id"])
     if version>=9:
         from .basis import validate as validate_basis
         validate_basis(db)
@@ -285,7 +278,8 @@ def restore(value,backup_id,token,confirm=False):
             record,path,current=verified_backup(root,state,backup_id)
             selection=dict(database=f"schema-{current['schema_version']}-{current['storage_id']}-{uuid4().hex}.sqlite3",storage_id=current['storage_id'])
             candidate=root/'data'/selection['database']
-            attempt.update(previous_database=current['database'].name,candidate=selection['database'])
+            attempt.update(previous_database=current['database'].name, candidate=selection['database'],
+                           previous_generation=dataset_generation(root))
             o.write_state(root,state)
             original_hash=_digest(current['database']);backup_hash=_digest(path)
             copy_database(path,candidate)
@@ -296,7 +290,8 @@ def restore(value,backup_id,token,confirm=False):
             # unresolved attempt, never a retry that might unexpectedly restore again.
             attempt['activation_pending']=True;o.write_state(root,state)
             activate(root,candidate,selection,token);switched=True
-            attempt.update(status='succeeded',finished_at=o.now().isoformat(),activation_pending=False)
+            attempt.update(status='succeeded', finished_at=o.now().isoformat(),
+                           activation_pending=False, generation=dataset_generation(root))
             o.write_state(root,state)
             event(root,'WARNING','Restore','Restore completed; pre-restore database and backup preserved')
         except Exception as error:

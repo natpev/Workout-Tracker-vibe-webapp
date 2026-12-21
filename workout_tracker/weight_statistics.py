@@ -80,6 +80,8 @@ def comparison(current, workouts):
     parent, rows = current
     instant = datetime.fromisoformat(parent['occurred_at']) if parent['occurred_at'] else None
     day = date.fromisoformat(parent['workout_date'])
+    if (instant or day).toordinal() <= 30:
+        return 'Unavailable'
     previous = []
     for other, entries in workouts:
         if other['id'] == parent['id'] or other['routine_id'] != parent['routine_id'] or other['person_id'] != parent['person_id']:

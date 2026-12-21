@@ -71,6 +71,9 @@ def index():
     if request.method=='POST':
         scheduler.configure(root_value(),request.form)
         return redirect(context_url('settings.administration'),code=303)
+    if request.endpoint == "settings.index":
+        # The appearance page needs neither maintenance metadata nor a full scan.
+        return render_template("settings.html")
     with storage_lock(root_value()) as root:
         state=o.read_state(root)
         try:

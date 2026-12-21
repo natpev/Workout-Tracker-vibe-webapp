@@ -1,7 +1,9 @@
 {# SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
    Confirmation dialog posts only acknowledgment and revision, never measurements.
    Cancel navigates back without changing the saved draft. JS gates OK on consent. #}
-{% extends 'base.html' %}{% set workout_focused = true %}
+{% extends 'base.html' %}
+{% block title %}Workout Discard{% endblock %}
+{% set workout_focused = true %}
 {% from 'macros.html' import security with context %}
 {% block content %}
 <script src="{{ url_for('static', filename='workout.js') }}" defer></script>

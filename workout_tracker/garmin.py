@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo
 from . import catalog as c, workouts as w, body_weight as b
 from .storage import (
     storage_lock,
+    storage_root,
     database_session,
     _regular_file,
     _sync_directory,
@@ -161,6 +162,10 @@ def read(root):
                 or type(item.get("automatic", False)) is not bool
             ):
                 raise ValueError()
+            if "connect_intent" in item and not re.fullmatch(
+                "[0-9a-f]{32}", item["connect_intent"]
+            ):
+                raise ValueError()
             for secret in ("key", "token"):
                 if secret in item and (
                     not isinstance(item[secret], str) or len(item[secret]) > 16384
@@ -203,6 +208,9 @@ def write(root, state):
         )
         with os.fdopen(descriptor, "w") as handle:
             json.dump(state, handle, sort_keys=True)
+            # Never replace readable settings with a file the reader would reject.
+            if handle.tell() > 2 * 1024 * 1024:
+                raise StorageError("Private Garmin settings are too large to save.")
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(pending, root / "config" / STATE_FILE)
@@ -231,50 +239,75 @@ def public(value, person):
 
 
 def connect(value, person, key, zone="Etc/UTC"):
-    """Verify a new key outside locks, then atomically store only that person's secret."""
+    """Register intent under the cross-process lock before contacting Garmin.
+
+    The random ID only orders connection changes. It does not replace the
+    generation used by sync until a new key is verified. A killed worker leaves
+    an inert ID, never a lock or an unverified key. The next request replaces it.
+    """
     if (
         not isinstance(key, str)
         or not 1 <= len(key.strip()) <= 4096
-        or any(ord(c) < 32 for c in key)
+        or any(ord(char) < 32 for char in key)
     ):
         raise GarminError("Enter a valid Personal API key.")
-    with database_session(value, minimum_version=13) as db:
+    root = storage_root(value)
+    intent = uuid4().hex
+    # A write session holds the exclusive root lock and checks the form's
+    # selected database under it. The only changes here are to the private file.
+    with database_session(root, write=True, minimum_version=13) as db:
         c.person(db, person)
+        state = read(root)
+        item = state["people"].setdefault(person, dict(connected=False))
+        item["connect_intent"] = intent
+        write(root, state)
+
+    error = None
     try:
         token, expires = obtain(key.strip())
-    except GarminError as error:
-        with storage_lock(value, exclusive=True) as root:
-            state = read(root)
-            item = state["people"].setdefault(
-                person, dict(connected=False, generation=uuid4().hex)
-            )
-            item.update(last_attempt=w.now().isoformat(), error=str(error))
-            write(root, state)
-        raise error from None
-    with storage_lock(value, exclusive=True) as root:
+        if not token or len(token) > 16384:
+            raise GarminError("Garmin returned an invalid access token.")
+    except GarminError as failure:
+        error = failure
+    except Exception:
+        # Even unexpected transport errors might contain the API key.
+        error = GarminError("Garmin verification stopped unexpectedly. Please retry.")
+
+    with database_session(root, write=True, minimum_version=13) as db:
+        c.person(db, person)
         state = read(root)
         old = state["people"].get(person, {})
-        state["people"][person] = dict(
-            key=key.strip(),
-            token=token,
-            expires=expires,
-            generation=uuid4().hex,
-            connected=True,
-            last_attempt=w.now().isoformat(),
-            last_success=old.get("last_success"),
-            error=None,
-            automatic=old.get("automatic", False),
-            interval_hours=old.get("interval_hours", 6),
-            timezone=zone,
-            next_attempt=w.now().isoformat(),
-            claim=None,
-        )
+        if old.get("connect_intent") != intent:
+            raise GarminError("A newer Garmin connection change replaced this request.")
+        if error:
+            del old["connect_intent"]
+            old.update(last_attempt=w.now().isoformat(), error=str(error))
+        else:
+            state["people"][person] = dict(
+                key=key.strip(),
+                token=token,
+                expires=expires,
+                generation=uuid4().hex,
+                connected=True,
+                last_attempt=w.now().isoformat(),
+                last_success=old.get("last_success"),
+                error=None,
+                automatic=old.get("automatic", False),
+                interval_hours=old.get("interval_hours", 6),
+                timezone=zone,
+                next_attempt=w.now().isoformat(),
+                claim=None,
+            )
         write(root, state)
+    if error:
+        raise error from None
 
 
 def disconnect(value, person):
-    """Remove credentials/token; keep SQLite readings and nonsecret sync history."""
-    with storage_lock(value, exclusive=True) as root:
+    """Replace credentials, sync generation and pending connect ID together."""
+    root = storage_root(value)
+    with database_session(root, write=True, minimum_version=13) as db:
+        c.person(db, person)
         state = read(root)
         old = state["people"].get(person, {})
         state["people"][person] = dict(

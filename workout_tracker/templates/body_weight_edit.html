@@ -1,2 +1,22 @@
-{# SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting. #}
-{% extends 'base.html' %}{% from 'macros.html' import security with context %}{% block content %}<h1>Edit manual weigh-in</h1>{% if error %}<p role="alert">{{ error }}</p>{% endif %}<form method="post">{{ security(values.revision) }}{% include 'body_weight_fields.html' %}<button name="action" value="save">Save changes</button><hr><label class="acknowledge"><input name="confirm" value="yes" type="checkbox">I confirm removing this manual measurement</label><button class="danger" name="action" value="remove">Remove measurement</button></form>{% endblock %}
+{# SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
+   Only a confirmed removal or revision-checked edit can change a manual reading. #}
+{% extends 'base.html' %}
+{% block title %}Edit Body Weight{% endblock %}
+
+{% from 'macros.html' import security with context %}
+{% from 'body_weight_fields.html' import fields, invalid with context %}
+{% block content %}
+<h1>Edit manual weigh-in</h1>
+{% if error %}<p role="alert" class="field-error" id="body-weight-error">{{ error }}</p>{% endif %}
+<form method="post">
+  {{ security(values.revision) }}
+  {{ fields() }}
+  <button name="action" value="save">Save changes</button>
+  <hr>
+  <label class="acknowledge">
+    <input name="confirm" value="yes" type="checkbox" {{ invalid('confirm') }}>
+    I confirm removing this manual measurement
+  </label>
+  <button class="danger" name="action" value="remove">Remove measurement</button>
+</form>
+{% endblock %}

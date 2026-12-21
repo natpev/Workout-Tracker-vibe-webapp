@@ -62,7 +62,7 @@ if args[0]=='compose':
 else:
  args=args[args.index('--entrypoint')+3:]
 if 'release-info' in args:print(json.dumps(dict(app_version=os.environ.get('METADATA_VERSION','0.8.0'),target_schema_version=int(os.environ.get('METADATA_SCHEMA','6')))));sys.exit(0)
-if '-c' in args and 'print(APP_VERSION)' in args[args.index('-c')+1]:print('0.8.0');sys.exit(0)
+if '-c' in args and 'print(APP_VERSION)' in args[args.index('-c')+1]:print(os.environ.get('PREVIOUS_APP','0.8.0'));sys.exit(0)
 if 'check-storage' in args and mode=='database':sys.exit(1)
 if 'migrate-storage' in args and mode=='migration':sys.exit(1)
 if '-c' in args and 'maintenance import backup' in args[args.index('-c')+1] and mode=='backup':sys.exit(1)
@@ -203,11 +203,10 @@ def test_http_update_controls_are_passwordless_but_confirmation_and_csrf_require
 
 def test_generated_systemd_unit_is_syntactically_valid_and_scoped(tmp_path):
     """Inspect the actual installer's unit without installing or starting host services."""
-    import re
-    installer=(REPO/'deployment/install_updater_service.sh').read_text()
-    unit=re.search(r'cat > /etc/systemd/system/workout-tracker-updater.service <<EOF\n(.*?)\nEOF',installer,re.S).group(1)
-    state=tmp_path/'updater';(state/'runtime').mkdir(parents=True);(state/'venv/bin').mkdir(parents=True)
-    (state/'venv/bin/python').symlink_to(sys.executable)
+    installer=(REPO/'deployment/install_updater_service.sh').read_text()+(REPO/'deployment/install_updater.py').read_text()
+    unit=(REPO/'deployment/workout-tracker-updater.service.in').read_text()
+    state=tmp_path/'updater';(state/'current/runtime').mkdir(parents=True);(state/'current/venv/bin').mkdir(parents=True)
+    (state/'current/venv/bin/python').symlink_to(sys.executable)
     rendered=unit.replace('$STATE',str(state)).replace('$ROOT_DIR',str(tmp_path))
     path=tmp_path/'workout-tracker-updater.service';path.write_text(rendered+'\n')
     assert 'ReadWritePaths='+str(tmp_path)+' /var/run/docker.sock' in rendered

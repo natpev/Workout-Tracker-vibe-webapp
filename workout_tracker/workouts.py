@@ -241,13 +241,13 @@ def update(db, person_id, session_id, values, *, completing=False):
     db.execute("UPDATE workout_entries SET actual_weight_tenths_lb=?,actual_duration_seconds=?,increase_next_time=? "
                "WHERE id=? AND session_id=? AND person_id=?", (weight, duration, increase, entry_id, session_id, person_id))
     if db.execute('PRAGMA user_version').fetchone()[0]>=10:
-        from .repetitions import inputs, encode
+        from .repetitions import inputs, encode, RepetitionError
         try:
             partial=db.execute('PRAGMA user_version').fetchone()[0]>=11
             require=completing or (action in ('next','jump') and position>current['position'])
             actual=inputs(current,values,partial=partial and not require) if weight is not None else inputs(current,values,partial=True) if partial else None
-        except catalog.ValidationError as error:
-            raise MeasurementError({'actual_reps':str(error)}) from error
+        except RepetitionError as error:
+            raise MeasurementError({f'reps_{error.index}': str(error)}) from error
         db.execute('UPDATE workout_entries SET actual_reps_json=? WHERE id=?',(encode(actual),entry_id))
     db.execute("UPDATE workout_sessions SET revision=revision+1,current_position=?,updated_at=? WHERE id=? AND person_id=?",
                (checkpoint, now().isoformat(), session_id, person_id))

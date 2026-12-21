@@ -29,6 +29,14 @@ def decode(row, *, partial=False):
     return result
 
 
+class RepetitionError(ValidationError):
+    """Identify the exact set on both live and historical legacy forms."""
+
+    def __init__(self, index, message):
+        self.index = index
+        super().__init__(message)
+
+
 def inputs(row, values, prefix='reps_', *, legacy=False, partial=False):
     """Read all configured set fields; empty is incomplete, not zero.
 
@@ -43,12 +51,15 @@ def inputs(row, values, prefix='reps_', *, legacy=False, partial=False):
     actual = []
     for index, value in enumerate(raw):
         if not isinstance(value, str) or len(value) > 100:
-            raise ValidationError(f'Set {index+1}: enter whole repetitions from 0 to {MAX_REPS}.')
+            raise RepetitionError(index, f'Set {index+1}: enter whole repetitions from 0 to {MAX_REPS}.')
         if value == '' and partial:
             actual.append(None);continue
         if value == '':
-            raise ValidationError(f'Set {index+1}: repetitions are incomplete.')
-        actual.append(integer(value, f'Set {index+1} repetitions', 0, MAX_REPS))
+            raise RepetitionError(index, f'Set {index+1}: repetitions are incomplete.')
+        try:
+            actual.append(integer(value, f'Set {index+1} repetitions', 0, MAX_REPS))
+        except ValidationError as error:
+            raise RepetitionError(index, str(error)) from error
     return actual
 
 

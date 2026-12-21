@@ -2,6 +2,8 @@
    Flask reads a finalized snapshot/effective corrections for confirmation.
    Completed/discarded status releases this tab’s workout navigation focus. #}
 {% extends 'base.html' %}
+{% block title %}Workout Done{% endblock %}
+
 {% block content %}<section>
 <h1>{{ 'Workout saved' if workout.status == 'completed' else 'Workout discarded' }}</h1>
 <p>{{ workout.routine_name }} · {{ workout.workout_date }}</p>

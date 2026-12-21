@@ -15,6 +15,36 @@ Shared/exclusive root locks coordinate writers, migration and restore. Normal ap
 startup only inspects verified existing storage. Missing/corrupt/incompatible files
 fail safely; never automatically initialize, replace, restore or migrate.
 
+## Request checks and integrity checks
+
+Each ordinary database session takes the root lock, reads the bounded selection
+manifest and checks paths, file type, SQLite header and absence of sidecars.
+The same connection used for the request must match the application ID, schema
+version, exact table/index/trigger definitions, storage identity and migration
+record. Read-only and read-write modes both refuse to create missing files.
+Writers keep the exclusive lock, foreign keys and immediate transaction. Before
+extending a workout, body-weight or Ego audit, the service checks that record’s
+existing chain. Unrelated history is no longer scanned on every page or autosave.
+
+Worker startup, `/health/ready`, Administration diagnostics, `check-storage`,
+backups, restores, download snapshots and explicit migrations retain full checks.
+These include SQLite integrity and foreign keys, defaults, Weight Basis, workout
+snapshots, set consistency, artwork and audit chains as applicable to the schema.
+An unrelated damaged row may first surface at one of these checks. Stop writers
+and investigate any failure. Keep external SQLite tools and file replacements
+offline while the app is running. The lock coordinates cooperating processes.
+
+Each worker remembers the storage identity, schema and file generation from
+startup. The generation combines manifest bytes with the manifest and database
+device/inode pairs, which stay stable across normal SQLite commits. Browser forms
+use the generation of the displayed data. A writer checks it again under lock.
+Successful restores record both generations in the existing private operations
+journal. A worker observing a change must trace the full chain of successful
+restores and repeat comprehensive verification before adopting the new generation.
+Unexplained switches or schema changes require operator review and restart.
+No successful integrity result is cached to authorize later writes. The footer
+and form helpers reuse only request-local display and generation information.
+
 ## Schema 13 candidate migration
 
 Keep all frozen earlier schema constants. Copy verified schema 12 into a separate

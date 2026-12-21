@@ -25,15 +25,6 @@ from workout_tracker.maintenance import logical_check_connection, backup, restor
 from workout_tracker.configuration_protection import capture, verify
 
 
-@pytest.fixture
-def root110(tmp_path):
-    """Explicitly migrate only newly created, disposable storage."""
-    root = tmp_path / "release110"
-    initialize_storage(root)
-    migrate_storage(root, 14)
-    return root
-
-
 def setup(db, caps=3, sets=3):
     """One person/routine/exercise with intentionally non-generic defaults."""
     person = c.create_person(db, "Synthetic A")

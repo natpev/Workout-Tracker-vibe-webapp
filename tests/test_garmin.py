@@ -211,3 +211,99 @@ def test_failed_import_rolls_back_all_rows_and_releases_retry_claim(unified_root
         item=g.read(root)['people'][person]
         assert item['claim'] is None and item['retry_not_before']
         assert 'Synthetic private path' not in item['error'] and 'synthetic-a' not in item['error']
+
+
+@pytest.mark.parametrize("older_fails", [False, True])
+@pytest.mark.parametrize("newer", ["disconnect", "connect", "failure", "other_person"])
+def test_delayed_connect_cannot_undo_newer_action(
+    unified_root, monkeypatch, older_fails, newer
+):
+    """A delayed worker holds no root lock, and may publish only its own result."""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    with database_session(unified_root, write=True) as db:
+        person = c.create_person(db, "A")
+        other = c.create_person(db, "B")
+    in_flight = Event()
+    finish = Event()
+
+    def delayed(key):
+        if key == "older":
+            in_flight.set()
+            assert finish.wait(10)
+            if older_fails:
+                raise g.GarminError("Older verification failed.")
+        if key == "invalid":
+            raise g.GarminError("Newer verification failed.")
+        return "synthetic-token", g.w.now().timestamp() + 7200
+
+    monkeypatch.setattr(g, "obtain", delayed)
+    g.connect(unified_root, person, "original")
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        pending = worker.submit(g.connect, unified_root, person, "older")
+        try:
+            assert in_flight.wait(10)
+            with g.storage_lock(unified_root) as root:
+                assert g.read(root)["people"][person]["key"] == "original"
+            assert "connect_intent" not in g.public(unified_root, person)
+            if newer == "disconnect":
+                g.disconnect(unified_root, person)
+            elif newer == "failure":
+                with pytest.raises(g.GarminError, match="Newer verification failed"):
+                    g.connect(unified_root, person, "invalid")
+            else:
+                target = other if newer == "other_person" else person
+                g.connect(unified_root, target, "newer")
+            with g.storage_lock(unified_root) as root:
+                before = g.read(root)["people"][person]
+        finally:
+            finish.set()
+        if newer != "other_person":
+            with pytest.raises(g.GarminError, match="newer Garmin connection"):
+                pending.result()
+        elif older_fails:
+            with pytest.raises(g.GarminError, match="Older verification failed"):
+                pending.result()
+        else:
+            pending.result()
+
+    with g.storage_lock(unified_root) as root:
+        people = g.read(root)["people"]
+    saved = people[person]
+    if newer != "other_person":
+        assert saved == before
+    if newer == "disconnect":
+        assert not saved["connected"] and not saved["error"]
+        assert not {"key", "token", "connect_intent"}.intersection(saved)
+    elif newer == "connect":
+        assert saved["key"] == "newer" and not saved["error"]
+    elif newer == "failure":
+        assert saved["key"] == "original"
+        assert saved["error"] == "Newer verification failed."
+    else:
+        assert people[other]["key"] == "newer" and not people[other]["error"]
+        assert saved["key"] == ("original" if older_fails else "older")
+
+
+@pytest.mark.parametrize("failure", [TimeoutError, KeyboardInterrupt, SystemExit])
+def test_interrupted_verification_preserves_credentials_and_allows_retry(
+    unified_root, failure
+):
+    """Even abrupt worker exits cannot install unverified secrets or block retries."""
+    with database_session(unified_root, write=True) as db:
+        person = c.create_person(db, "A")
+    with patch.object(g, "request", side_effect=response):
+        g.connect(unified_root, person, "synthetic-a")
+    with patch.object(g, "obtain", side_effect=failure("unverified-key")):
+        with pytest.raises(g.GarminError if failure == TimeoutError else failure):
+            g.connect(unified_root, person, "unverified-key")
+    with g.storage_lock(unified_root) as root:
+        saved = g.read(root)["people"][person]
+    assert saved["key"] == "synthetic-a" and saved["connected"]
+    assert "unverified-key" not in json.dumps(saved)
+    with patch.object(g, "request", side_effect=response):
+        g.connect(unified_root, person, "synthetic-b")
+    with g.storage_lock(unified_root) as root:
+        saved = g.read(root)["people"][person]
+    assert saved["key"] == "synthetic-b" and "connect_intent" not in saved

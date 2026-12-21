@@ -1,6 +1,8 @@
 {# SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
    All report data is effective, local and person-owned. Downloads perform no writes. #}
-{% extends 'base.html' %}{% block content %}<h1>{{ person.name }} — Workout Summary Report</h1>
+{% extends 'base.html' %}
+{% block title %}Workout Reports{% endblock %}
+{% block content %}<h1>{{ person.name }} — Workout Summary Report</h1>
 <form method="get"><div class="history-date-filters"><label>From Date<input name="from" type="date" value="{{ values['from'] }}" required></label><label>To Date<input name="to" type="date" value="{{ values['to'] }}" required></label></div><div class="actions"><button>Preview</button><button name="format" value="pdf">Download PDF</button><button name="format" value="csv">Download detailed CSV</button></div></form>
 {% if error %}<p role="alert" class="field-error">{{ error }}</p>{% endif %}
 {% if report %}<section><h2>Summary</h2><p>{{ report.workouts|length }} completed workouts · {{ report.completed_sets }} explicitly completed sets · {{ report.skipped_sets }} explicitly skipped sets</p><p>Calendar-period averages across the selected range: {{ report.weekly_average }} workouts per week · {{ report.monthly_average }} per month. Partial calendar periods count as a period.</p><p>{{ report.legacy_sets }} legacy sets have unknown individual status.</p><p><strong>{{ report.total_label }} · {{ report.tons }}</strong> estimated weight lifted</p><p>Previous equal-length period: {{ report.previous_count }} workouts · {{ report.previous_total }}. Change: {{ report.change }}</p><p>Historical estimates use captured prescriptions only when actual reps were never recorded. Legacy exercise durations are not invented into individual sets.</p></section>{% set consistency=report.frequency %}{% include 'consistency.html' %}

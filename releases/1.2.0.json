@@ -1,0 +1,12 @@
+{
+  "version": "1.2.0",
+  "notes": [
+    "Open routines and history faster as your workout log grows.",
+    "Browse workout and Ego Lift history one page at a time and keep Progress filters while correcting a lift.",
+    "Calculate body weight trends faster across several years of readings.",
+    "Keep typing during autosave and find the set that needs attention with clearer validation messages.",
+    "See recorded repetitions from older workouts in Progress, including zero.",
+    "Prevent a delayed Garmin connection from undoing a newer choice.",
+    "Require a new deletion review when exercise settings change."
+  ]
+}

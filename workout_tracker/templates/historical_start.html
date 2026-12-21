@@ -1,6 +1,8 @@
 {# SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
    Expected preparation errors stay inline; raw date/time/routine/fold are retained. #}
-{% extends 'base.html' %}{% from 'macros.html' import security with context %}
+{% extends 'base.html' %}
+{% block title %}Enter Historical Workout{% endblock %}
+{% from 'macros.html' import security with context %}
 {% from 'historical_fields.html' import attributes,error,summary,clock_input,fold_input %}
 {% block content %}<h1>Enter historical workout</h1><p>This records a completed past workout separately from any active draft. Its original routine snapshot will be retained.</p>
 <script src="{{ url_for('static',filename='historical.js') }}" defer></script>

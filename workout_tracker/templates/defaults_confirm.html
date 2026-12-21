@@ -1,6 +1,8 @@
 {# SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
    Signed settings-only preview; confirmation updates global defaults and personal routines atomically. #}
-{% extends 'base.html' %}{% from 'macros.html' import security with context %}
+{% extends 'base.html' %}
+{% block title %}Confirm Defaults{% endblock %}
+{% from 'macros.html' import security with context %}
 {% block content %}{% if type_change %}<h1>Change {{ definition.name }} from {{ 'Duration' if old_kind=='time' else 'Weight + Duration' if old_kind=='weight_duration' else 'Weight' }} to {{ capability_label(settings.capabilities) if settings.capabilities is defined else 'Duration' if settings.measurement_type=='time' else 'Weight + Duration' if settings.measurement_type=='weight_duration' else 'Weight' }}?</h1><p>The shared Exercise Library default will change. Existing routines change only if you selected Update My Routines. Other people’s routines and active drafts retain their captured configuration. Completed history is unchanged; previous weights are not converted to durations. Assigned Weight Basis remains permanent.</p>{% else %}<h1>Update your routine settings?</h1>{% endif %}
 <p>New shared name: {{ settings.name }} · Selected person: {{ person.name }}</p>
 <p>Tracking mode: {{ capability_label(settings.capabilities) if settings.capabilities is defined else "Weight + Duration" if settings.measurement_type=="weight_duration" else "Weight" if settings.measurement_type=="weight" else "Time" }}</p>
