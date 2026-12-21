@@ -249,3 +249,8 @@ beginner opening and full disclosure remain. Release notes are version-matched
 plain-English claims in releases/1.2.0.json. No database schema change is needed.
 See [PERFORMANCE.md](PERFORMANCE.md) for before/after timings, percentiles,
 workloads and measurement limits.
+
+Hosted runners set COMPOSE_BAKE=false to use Compose's direct builder, matching
+the local integration run. Newer Bake versions otherwise require a separate
+filesystem entitlement for the external trusted CA secret. Docker builds,
+verified TLS and all container assertions remain enabled.
