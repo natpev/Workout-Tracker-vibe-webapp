@@ -259,3 +259,6 @@ The independent updater explicitly uses Compose's direct builder. This avoids
 new Bake filesystem-entitlement requirements for the configured external CA
 secret while retaining verified TLS, the fixed Docker command set and builds.
 Existing services acquire this behavior through an explicit host-service refresh.
+
+CI checks out repository history because the retained mobile screenshot test
+reads its original baseline commit. A shallow checkout cannot run that assertion.
