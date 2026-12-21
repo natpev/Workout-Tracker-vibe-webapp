@@ -95,5 +95,7 @@ still scans candidates and sorts effective dates. No new index was justified.
 Host replacement tests use simulated systemd with real child-process listeners.
 Abrupt power loss/SIGKILL and unrecoverable disk failures can prevent rollback.
 Retained service/configuration recovery files support manual investigation.
-No physical server, iOS/Safari or live Garmin claims are made. GitHub-hosted CI
-execution is separate from local verification.
+No physical server, iOS/Safari or live Garmin claims are made. GitHub-hosted CI also runs against the release branch. Its first Docker run
+exposed a newer Compose/Bake entitlement requirement. The updater now fixes the
+direct-builder setting in its filtered command environment. The same real Docker
+tests exercise that path. Hosted job results are recorded in GitHub Actions.

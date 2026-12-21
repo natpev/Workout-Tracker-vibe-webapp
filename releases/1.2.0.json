@@ -7,6 +7,7 @@
     "Keep typing during autosave and find the set that needs attention with clearer validation messages.",
     "See recorded repetitions from older workouts in Progress, including zero.",
     "Prevent a delayed Garmin connection from undoing a newer choice.",
-    "Require a new deletion review when exercise settings change."
+    "Require a new deletion review when exercise settings change.",
+    "Prepare host updater replacements before stopping the running service and recover the previous service if activation fails."
   ]
 }

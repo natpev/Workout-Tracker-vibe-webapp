@@ -254,3 +254,8 @@ Hosted runners set COMPOSE_BAKE=false to use Compose's direct builder, matching
 the local integration run. Newer Bake versions otherwise require a separate
 filesystem entitlement for the external trusted CA secret. Docker builds,
 verified TLS and all container assertions remain enabled.
+
+The independent updater explicitly uses Compose's direct builder. This avoids
+new Bake filesystem-entitlement requirements for the configured external CA
+secret while retaining verified TLS, the fixed Docker command set and builds.
+Existing services acquire this behavior through an explicit host-service refresh.

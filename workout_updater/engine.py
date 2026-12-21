@@ -115,6 +115,10 @@ class Engine:
         from .console import safe_line
         env={k:v for k,v in os.environ.items() if not k.startswith(('WORKOUT_','COMPOSE_')) and k not in ('DOCKER_HOST','DOCKER_CONTEXT','DOCKER_TLS','DOCKER_TLS_VERIFY','DOCKER_CERT_PATH')}
         env['GIT_TERMINAL_PROMPT']='0';env['BUILDX_BUILDER']='default'
+        # Use Compose's direct builder consistently. New Bake releases require
+        # additional host-path entitlements for the configured external CA secret.
+        # Keep caller-supplied COMPOSE settings excluded above.
+        env['COMPOSE_BAKE']='false'
         kind='git' if args[0]=='git' else 'docker'
         if args[0]=='docker':
             if 'build' in args:kind='build'

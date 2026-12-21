@@ -110,3 +110,8 @@ restart an old incompatible image after successful schema activation. Failed
 migration retains original selection; failed startup after activation requires
 compatibility-aware recovery, not silent restoration. Full details are retained in
 [deployment guide](../deployment/README.md).
+
+The independent updater explicitly uses Compose's direct builder. This avoids
+new Bake filesystem-entitlement requirements for the configured external CA
+secret while retaining verified TLS, the fixed Docker command set and builds.
+Existing services acquire this behavior through an explicit host-service refresh.
