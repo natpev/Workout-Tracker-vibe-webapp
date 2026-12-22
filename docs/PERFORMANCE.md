@@ -7,7 +7,8 @@ This application was built with a healthy dose of AI, questionable amounts of co
 ## How to reproduce the comparison
 
 From the repository root, use the development environment in [TESTING.md](TESTING.md).
-The benchmark initializes temporary schema-14 databases and discards them on exit.
+The benchmark initializes temporary databases at the imported application’s target
+schema and discards them on exit.
 It accepts no database location and never connects to Garmin. Run the same harness
 against both versions in separate Python processes. The older version can take
 several minutes because of the repeated trend calculations.
@@ -20,6 +21,11 @@ for scenario in trends small large extended; do
   PYTHONPATH=. .venv/bin/python tools/performance.py "$scenario"
 done
 ```
+
+The tables in the next sections retain the measured 1.2.0 comparison. To rerun
+that specific release, archive `ce34428e63989703af53d88f4cb67b0c68cd0fa3`
+and use its path instead of `PYTHONPATH=.` for the release process. The checked-out
+application otherwise measures the current release.
 
 Use `--repeats` to choose 2–20 warm runs. There is no profiling on normal
 requests. Output contains only synthetic scenario sizes, stage names, elapsed
