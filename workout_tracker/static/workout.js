@@ -199,19 +199,28 @@
     }
   }
 
-  form.querySelectorAll("[name=weight],[name=minutes],[name=seconds],[name=increase],[data-actual-reps],[data-set-input]").forEach((input) => {
-    input.addEventListener("input", () => {
-      // Mark unsaved immediately, not only once the debounce request begins.
-      for (const group of groups) {
-        if (group.inputs.includes(input)) group.acknowledged = null;
-      }
-      dirty = true;
-      sequence += 1;
-      status.textContent = conflict ? "Save failed" : "Unsaved";
-      clearTimeout(timer);
-      timer = setTimeout(() => { void flush(); }, 300);
-    });
-  });
+  const measurementInputs = [...form.querySelectorAll(
+    "[name=weight],[name=minutes],[name=seconds],[name=increase],[data-actual-reps],[data-set-input]"
+  )];
+  const changed = (input) => {
+    // Mark unsaved immediately, not only once the debounce request begins.
+    for (const group of groups) {
+      if (group.inputs.includes(input)) group.acknowledged = null;
+    }
+    dirty = true;
+    sequence += 1;
+    status.textContent = conflict ? "Save failed" : "Unsaved";
+    clearTimeout(timer);
+    timer = setTimeout(() => { void flush(); }, 300);
+  };
+  measurementInputs.forEach(input => input.addEventListener("input", () => changed(input)));
+  // The form can paint before this deferred script downloads. Recover edits
+  // made during that gap using the original rendered defaults; never rewrite
+  // the user's text or focus. Unchanged pages send no extra autosave request.
+  if (measurementInputs.some(input => input.type === "checkbox"
+      ? input.checked !== input.defaultChecked : input.value !== input.defaultValue)) {
+    changed(null);
+  }
   form.addEventListener("submit", async (event) => {
     if (allowSubmit) return;
     event.preventDefault();

@@ -277,3 +277,7 @@ reps remain in history, corrections, exports and concise Latest summaries.
 The workout-focus helper must distinguish an active draft from a successfully
 served completed/discarded workout. A stale tab marker must not redirect away
 from the dashboard after another tab completes or discards that workout.
+
+Autosave initialization must also detect measurements edited before its deferred
+script attached input listeners. Preserve raw text, focus and zero values; apply
+the existing server validation. Unchanged forms must not send extra autosaves.

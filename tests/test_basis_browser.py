@@ -182,3 +182,35 @@ def test_stale_focus_marker_follows_server_workout_state(basis_page, outcome):
     page.wait_for_function("sessionStorage.getItem('workout-focus') === null")
     pw.expect(page).to_have_url(base + dashboard)
     pw.expect(page.get_by_role('heading', name='Estimated Total Weight Lifted', exact=True)).to_be_visible()
+
+
+@pytest.mark.parametrize('position', [0, 1])
+def test_typing_before_autosave_script_loads_is_not_lost(basis_page, position):
+    """Hold the deferred script while real input is already available to type."""
+    page, base, x = basis_page
+    with database_session(x['root']) as db:
+        identity = w.active(db, x['a'])['id']
+    held = []
+    page.route('**/static/workout.js', lambda route: held.append(route))
+    page.goto(base + f"/people/{x['a']}/workouts/{identity}?position={position}", wait_until='commit')
+    if position == 0:
+        page.locator('[name=weight]').fill('42')
+        page.locator('[name=reps_2]').fill('0')
+    else:
+        page.locator('[name=seconds]').fill('0')
+    page.wait_for_function("document.querySelector('script[src*=\"workout.js\"]') !== null")
+    assert len(held) == 1
+    with page.expect_response('**/draft') as response:
+        held[0].continue_()
+    assert response.value.status == (200 if position == 0 else 400)
+    if position == 0:
+        pw.expect(page.locator('#save-status')).to_have_text('✓ Saved')
+        with database_session(x['root']) as db:
+            row = w.entries(db, x['a'], identity)[0]
+            assert row['actual_weight_tenths_lb'] == 420
+            assert row['actual_reps'] == [12, 12, 0]
+    else:
+        pw.expect(page.locator('#save-error')).to_contain_text('positive')
+        pw.expect(page.locator('[name=seconds]')).to_have_value('0')
+        pw.expect(page.locator('[name=seconds]')).to_be_focused()
+        pw.expect(page.locator('[name=seconds]')).to_have_attribute('aria-invalid', 'true')

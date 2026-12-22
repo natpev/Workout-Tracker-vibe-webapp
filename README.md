@@ -623,3 +623,6 @@ The workout screen uses concise previous performance such as
 Current inputs remain blank and autosave retains its focus/cursor protections.
 The tab’s workout-focus helper checks the server’s completed/discarded state,
 so an older tab marker cannot pull you back into an already finished workout.
+
+Typing that begins while the workout page is still loading is retained and
+autosaved after its controls finish initializing, with the usual validation.

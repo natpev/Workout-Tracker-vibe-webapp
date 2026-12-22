@@ -303,3 +303,11 @@ transaction while its old tab remains open. They verify active-draft redirection
 still works, then require the dashboard to remain visible after completion or
 discard. Both cases failed on the old helper. The helper now reads the server's
 release marker and rechecks the current tab marker before changing navigation.
+
+Another parallel hosted run exposed typing before the deferred autosave script
+finished loading. Two retained-schema tests hold the script response and type
+weight/repetitions or an invalid zero duration; both failed on the old script.
+Two modern per-set cases cover early Done plus zero weight and invalid duration.
+Initialization now notices differences from rendered defaults and uses the same
+serialized autosave path. These checks preserve text, focus, zero and server
+validation; ordinary unchanged forms produce no new request.

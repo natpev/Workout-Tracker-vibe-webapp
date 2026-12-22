@@ -161,3 +161,36 @@ def test_automatic_sets_done_resume_inline_errors_and_finish(
             == 14
         )
     assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+
+
+@pytest.mark.parametrize('position', [0, 3])
+def test_early_per_set_input_survives_delayed_autosave_initialization(release_page, position):
+    """Delayed script loading retains an early Done/zero or validates zero duration."""
+    page, base, x = release_page
+    with database_session(x['root'], write=True) as db:
+        identity, _ = w.start(db, x['person'], x['routine'], 'UTC')
+        db.execute('INSERT INTO workout_weighin_prompts VALUES (?,?)', (identity, w.now().isoformat()))
+    held = []
+    page.route('**/static/workout.js', lambda route: held.append(route))
+    page.goto(base + f"/people/{x['person']}/workouts/{identity}?position={position}", wait_until='commit')
+    if position == 0:
+        page.locator('[name=weight]').fill('0')
+        page.locator('[name=done_0]').check()
+    else:
+        page.locator('[name=seconds_0]').fill('0')
+    page.wait_for_function("document.querySelector('script[src*=\"workout.js\"]') !== null")
+    assert len(held) == 1
+    with page.expect_response('**/draft') as response:
+        held[0].continue_()
+    assert response.value.status == (200 if position == 0 else 400)
+    if position == 0:
+        pw.expect(page.locator('#save-status')).to_have_text('✓ Saved')
+        with database_session(x['root']) as db:
+            row = w.entries(db, x['person'], identity)[0]
+            assert row['actual_weight_tenths_lb'] == 0
+            assert row['sets'][0]['status'] == 'completed'
+    else:
+        pw.expect(page.locator('[data-field-error=duration_0]')).to_contain_text('positive')
+        pw.expect(page.locator('[name=seconds_0]')).to_have_value('0')
+        pw.expect(page.locator('[name=seconds_0]')).to_be_focused()
+        pw.expect(page.locator('[name=seconds_0]')).to_have_attribute('aria-invalid', 'true')
