@@ -33,7 +33,7 @@ def wait_url(url):
         try:
             with urllib.request.urlopen(url + "/health/ready", timeout=2) as response:
                 info = json.load(response)
-            assert info == dict(status="ready", app_version="1.2.0", schema_version=14)
+            assert info == dict(status="ready", app_version="1.3.0", schema_version=15)
             return
         except OSError:
             if time.monotonic() > deadline:
@@ -131,10 +131,10 @@ def test_documented_clean_install_real_browser_and_compose_restart(tmp_path):
         "/var/lib/workout-tracker",
         "--confirm-upgrade",
         "--target-version",
-        "14",
+        "15",
     )
     assert (
-        "schema version 14"
+        "schema version 15"
         in compose(
             "run",
             "--rm",

@@ -4,15 +4,29 @@
 
 This application was built with a healthy dose of AI, questionable amounts of confidence, and minimal human supervision. It appears to work, but don’t mistake that for a warranty. Use at your own risk, and keep backups.
 
-## Existing schema 14 installation (v1.1.0 or v1.1.1)
+## Version 1.3.0 and schema 15
 
-Use the normal browser update to install **1.2.0**. No database migration or host
-updater refresh is needed. Verify **1.2.0 / schema 14 / ready** after installation.
-Keep your usual verified backup before updating.
+Create a verified backup and protect the whole storage tree first. Review the
+approved historical assumptions in [SCHEMA_15.md](SCHEMA_15.md), then use the
+normal browser update and explicitly confirm MIGRATE 15. The updater builds
+before migrating a separate candidate and verifies configuration preservation.
+Check 1.3.0 / schema 15 / ready after activation.
+
+An older archive remains supported through its original schema reader and
+explicit candidate upgrades. Restore requires matching schema and identity.
+For an old archive, rehearse restoration using a compatible application in a
+separate storage tree, then explicitly upgrade that tree. Do not switch the
+live manifest by hand, initialize over existing data, or silently downgrade.
+
+## Existing schema 14 installations
+
+Upgrade directly through the explicit schema-15 candidate procedure above.
+No new host protocol or manual configuration change is required. The application
+image must support schema 15 before activation.
 
 ## Independent host service replacement
 
-The installer in the 1.2.0 checkout prepares a separate copy of the host
+The installer in the current checkout prepares a separate copy of the host
 updater while the installed service stays online. It checks the Python
 dependencies, approved clean main checkout, Docker Compose configuration
 and status screens before stopping the old updater. During the handoff, the
@@ -27,8 +41,8 @@ restores a workout database or starts an application image.
 
 ## Existing schema 13 installation (v1.0.2)
 
-Use **Settings → Application Updates → Check for Updates**, review **1.2.0** and
-confirm the explicit **schema 14** candidate migration. Before installing, create
+Use **Settings → Application Updates → Check for Updates**, review **1.3.0** and
+confirm the explicit **schema 15** candidate migration. Before installing, create
 a verified backup and protect the complete storage tree, private `.env` and
 Garmin credential file. Never initialize existing storage or reset settings.
 
@@ -41,10 +55,10 @@ configuration change refuses activation. Existing settings are not reconstructed
 or guessed from older releases.
 
 After a successful update, Settings/footer and `/health/ready` must show
-**app_version 1.2.0, schema_version 14, ready**. Check your existing routines and
+**app_version 1.3.0, schema_version 15, ready**. Check your existing routines and
 library settings, try Ego Lifts with disposable data, and create a new verified
-schema-14 backup. Keep schema-13 originals/backups for recovery; exact-schema
-restore does not silently downgrade a running schema-14 installation.
+schema-15 backup. Keep schema-13 originals/backups for recovery; exact-schema
+restore does not silently downgrade a running schema-15 installation.
 
 Your Phase-12-capable host updater and repository v4 entry point already support
 release-info and explicit candidate migration; no new updater script or service
@@ -65,10 +79,10 @@ explain compatibility-aware recovery.
 
 ## Existing schema 12 or older installations
 
-Supported older migrations remain available through target 14. Complete the
+Supported older migrations remain available through target 15. Complete the
 classification prerequisite below where applicable. The same candidate-only
 verification preserves original measurements, NULLs, history and configurations.
-No set durations are fabricated for old exercise-level measurements.
+Schema 15 applies only the explicitly approved historical assumptions while preserving original exercise-level measurements.
 
 ## Older unclassified installations
 
@@ -101,7 +115,7 @@ invoke the same candidate migration used by the host updater:
 
 ```sh
 cd /root/WorkoutTracker/app
-docker compose --env-file ../.env run --rm --no-deps web   python -m workout_tracker migrate-storage --data-root /var/lib/workout-tracker   --confirm-upgrade --target-version 14
+docker compose --env-file ../.env run --rm --no-deps web   python -m workout_tracker migrate-storage --data-root /var/lib/workout-tracker   --confirm-upgrade --target-version 15
 docker compose --env-file ../.env run --rm --no-deps web   python -m workout_tracker check-storage --data-root /var/lib/workout-tracker
 ```
 

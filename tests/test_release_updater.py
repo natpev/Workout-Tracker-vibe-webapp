@@ -14,9 +14,9 @@ from workout_tracker.storage import inspect_storage
 from test_phase8_updater import fixture
 
 
-@pytest.mark.parametrize('source_schema',[12,13])
+@pytest.mark.parametrize('source_schema',[12,13,14])
 @pytest.mark.parametrize('fault',['ok','fetch','build','migration','startup','readiness'])
-def test_release14_update_failure_preserves_original_and_never_restarts_incompatible_image(tmp_path,fault,source_schema):
+def test_release15_update_failure_preserves_original_and_never_restarts_incompatible_image(tmp_path,fault,source_schema):
     """Before activation retain schema12; after activation refuse old-image recovery."""
     root,env=fixture(tmp_path,source_schema)
     env.update(METADATA_VERSION=APP_VERSION,METADATA_SCHEMA=str(TARGET_SCHEMA_VERSION),MODE='ok')
@@ -26,13 +26,13 @@ def test_release14_update_failure_preserves_original_and_never_restarts_incompat
         os.environ['MODE']=fault
         if fault=='ok':
             state=engine.install(release['id'],confirm=True,migration_confirm=True)
-            assert state['status']=='Completed' and state['installed_version']==APP_VERSION and state['installed_schema']==14
+            assert state['status']=='Completed' and state['installed_version']==APP_VERSION and state['installed_schema']==TARGET_SCHEMA_VERSION
         else:
             with pytest.raises(UpdateError):engine.install(release['id'],confirm=True,migration_confirm=True)
             state=engine.state();assert state['status']=='Failed'
             if fault in ('startup','readiness'):
                 assert state['recovered'] is False
-                assert inspect_storage(root/'data/storage')['schema_version']==14
+                assert inspect_storage(root/'data/storage')['schema_version']==TARGET_SCHEMA_VERSION
                 assert manifest.read_bytes()!=selection
             else:
                 assert manifest.read_bytes()==selection
@@ -43,8 +43,8 @@ def test_release14_update_failure_preserves_original_and_never_restarts_incompat
 
 
 def test_code_only_update_verifies_backup_health_and_same_database(tmp_path):
-    """Synthetic 1.1.1 image metadata and real schema-14 storage, no migration."""
-    root, env = fixture(tmp_path, 14)
+    """Synthetic compatible image metadata and current-schema storage, no migration."""
+    root, env = fixture(tmp_path, TARGET_SCHEMA_VERSION)
     env.update(PREVIOUS_APP="1.1.1", METADATA_VERSION=APP_VERSION,
                METADATA_SCHEMA=str(TARGET_SCHEMA_VERSION))
     storage = root / "data/storage"
@@ -58,7 +58,7 @@ def test_code_only_update_verifies_backup_health_and_same_database(tmp_path):
         state = engine.install(release["id"], confirm=True)
     assert release["notes_version"] == APP_VERSION and release["notes"]
     assert state["status"] == "Completed" and state["installed_version"] == APP_VERSION
-    assert state["backup_id"] and state["installed_schema"] == 14
+    assert state["backup_id"] and state["installed_schema"] == TARGET_SCHEMA_VERSION
     recovery = json.loads(next((root / "updater").glob("*.recovery.json")).read_text())
     assert recovery["version"] == "1.1.1"
     assert selection.read_bytes() == original and database.read_bytes() == content

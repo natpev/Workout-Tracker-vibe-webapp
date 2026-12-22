@@ -15,6 +15,7 @@ from tempfile import TemporaryDirectory
 from time import perf_counter
 from uuid import uuid4
 
+from workout_tracker import TARGET_SCHEMA_VERSION
 from workout_tracker import (
     body_weight,
     catalog,
@@ -98,7 +99,7 @@ def diagnostic(label, operation):
 def seed(root, workouts_per_kind, routine_count, ego_count, days):
     """Create real schema-14 history, corrections, artwork and audited measurements."""
     storage.initialize_storage(root)
-    migrate_storage(root, 14)
+    migrate_storage(root, TARGET_SCHEMA_VERSION)
     with storage.database_session(root, write=True) as db:
         person = catalog.create_person(db, "Synthetic")
         routines, exercises = [], []

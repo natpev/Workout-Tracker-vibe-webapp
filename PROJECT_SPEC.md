@@ -6,7 +6,7 @@ This application was built with a healthy dose of AI, questionable amounts of co
 
 ## Product and release
 
-Version 1.2.0 / schema 14 is a private home-server Flask/SQLite application for
+Version 1.3.0 / schema 15 is a private home-server Flask/SQLite application for
 multiple household people. It is passwordless trusted-LAN software, not public
 hosting or a security boundary between household members. Ordinary workouts/history
 work offline; optional Garmin and application updates need internet. Docker Compose
@@ -100,7 +100,7 @@ Show Last session: Completed/Partially completed/Skipped separately from Last
 performed measurements, actual reps/durations, date and increase recommendation.
 Search across routines and repeated skips by person/permanent exercise ID and
 compatible capabilities/Weight Basis using effective corrections. Skips never erase
-the last performed recommendation; missing legacy actuals remain labeled unknown. Never prefill actuals. Increases remain manual, not automatic targets.
+the last performed recommendation; schema-15 legacy actuals use the approved persisted interpretation. Never prefill actuals. Increases remain manual, not automatic targets.
 
 ## History and progress
 
@@ -117,10 +117,11 @@ zones, precision and DST validation/diagnostics. History filters stack on phones
 Progress defaults to 3 calendar months, offers 3/6/12/24 Months, All Time and Custom,
 and preserves URL selection. Old day-range links remain usable as Custom.
 
-Separate weight, actual reps and actual per-set duration axes; never mix incompatible
-capabilities/basis meanings/IDs. Combined capabilities show adjacent charts with
+Weight and duration axes preserve incompatible basis meanings and IDs. Repetition
+graphs are removed in v1.3.0. Combined capabilities show adjacent charts with
 local tooltips and accessible data. Preserve zero; do not plot SQL NULL skips.
-Legacy duration stays one exercise-level result, not invented per-set points.
+Original legacy durations stay separate and take precedence on the duration chart.
+Schema-15 prescribed set durations remain available in history.
 
 Progress CSV stays a wide selected-exercise/date-range sheet, one completed workout
 per row, oldest first, stable tie ordering. Legacy formats remain compatible. New
@@ -133,8 +134,8 @@ m:ss durations. CSV quoting/formula protection apply to all user text.
 One exact shared lifting engine: weighted reps sum completed actual repetitions ×
 exercise weight × basis multiplier. Weight-only/weighted duration without reps
 count one lift per completed set, never elapsed seconds. Without weight/skipped
-sets contribute zero. Retain legacy prescribed-rep assumptions only when actual
-reps never existed, explicitly labeled. Old conversions/corrections apply once.
+sets contribute zero. Schema-15 legacy prescriptions supply approved per-set results
+only when actual reps never existed. Provenance stays internal. Old conversions/corrections apply once.
 Pounds primary, tons alongside with maximum one decimal across all scales; short
 ton=2000lb, scaling thresholds chosen from unrounded values.
 
@@ -228,7 +229,7 @@ after schema activation never restart an incompatible old image or silently rest
 Live console remains bounded sanitized text, independent of Flask availability.
 Both browser and v4 remain supported; no application Docker socket access.
 
-## Maintenance behavior in 1.2.0
+## Maintenance behavior in 1.3.0
 
 - Ordinary database sessions verify the selected file, exact schema and identity
   under lock. Workers follow only journaled restores and validate a newly observed
@@ -239,7 +240,7 @@ Both browser and v4 remain supported; no application Docker socket access.
   lists (workouts, Ego and body weight) use 25 rows with filter-preserving links.
   Ego previews select at most five matching attempts in SQLite. Personal records
   use all matching attempts. Body-weight windows use exact daily rolling sums.
-- Progress includes recorded legacy reps. Tooltips support keyboard traversal
+- Progress shows compatible weight and duration history. Tooltips support keyboard traversal
   and overlapping points. Autosave protects focused inputs, errors identify the
   field or set, and browser titles describe the current page.
 - Signed deletion reviews cover defaults, routine settings, set and audit rows.
@@ -264,3 +265,11 @@ blocking defects without weakening tests. Review security-sensitive code and ful
 diff. Direct verified merge/push/remote verification/merged-branch cleanup is
 explicitly authorized; no PR API, force push, protection bypass, deployment or
 unrelated identity investigation. Preserve beginner-friendly source comments.
+
+## Historical unification in 1.3.0
+
+See [schema 15](docs/SCHEMA_15.md) for the approved assumptions, persistent derived
+results, provenance and candidate verification. Original sources and audit rows
+remain immutable. Progress shows compatible weight and duration axes, with one
+longest duration per completed occurrence. Repetition graphs are removed. Actual
+reps remain in history, corrections, exports and concise Latest summaries.

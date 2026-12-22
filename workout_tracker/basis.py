@@ -119,7 +119,7 @@ def validate(db):
             current=h.value_state(parent,rows);h.validate_state(parent,rows,current)
             for index,audit in enumerate(h.audit(db,record['person_id'],record['id']),1):
                 if audit['revision']!=index or audit['before']!=current:raise ValueError('Correction chain mismatch after basis transition')
-                h.validate_state(parent,rows,audit['after']);current=audit['after']
+                h.validate_state(parent,rows,audit['after'],allow_normalized=db.execute('PRAGMA user_version').fetchone()[0]>=15);current=audit['after']
         for form in db.execute('SELECT * FROM historical_forms'):
             snapshots=json.loads(form['snapshots_json'])
             for snapshot in snapshots:

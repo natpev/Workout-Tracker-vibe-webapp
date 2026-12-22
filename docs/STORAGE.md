@@ -110,3 +110,12 @@ cannot be proven. Preserve backups, originals and failed candidates for diagnosi
 Detailed operator commands and the exact CLI restore procedure remain in
 [deployment/README.md](../deployment/README.md). Never edit schema markers or
 initialize a replacement to conceal a damaged/missing mount.
+
+## Schema 15 derived history
+
+The explicit candidate upgrade adds normalized_live_entries and
+normalized_historical_entries, linked to original entry IDs and workout owners.
+It changes no existing schema-14 cells. Complete verification recomputes the
+approved interpretation and compares every derived value and provenance field.
+Original snapshots and released migration definitions remain intact.
+See [SCHEMA_15.md](SCHEMA_15.md) for correction behavior and recovery.

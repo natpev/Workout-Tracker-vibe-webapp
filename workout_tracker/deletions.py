@@ -52,6 +52,8 @@ def fingerprint(db, kind, identity, person_id):
     if version >= 14:
         names.extend(("workout_set_checks", "ego_lifts", "ego_lift_audit"))
 
+    if version >= 15:
+        names.extend(("normalized_live_entries", "normalized_historical_entries"))
     digest = hashlib.sha256(repr((version, kind, identity, person_id)).encode())
     for table in names:
         digest.update(table.encode())
@@ -154,7 +156,7 @@ def delete_exercise(db,person_id,identity,values):
                 if registry:
                     # Append a no-measurement-change revision so old indexed
                     # browser forms cannot apply a deleted row's value to another.
-                    effective,rows=h.effective(db,registry['person_id'],session_id)
+                    effective,rows=h.raw_effective(db,registry['person_id'],session_id)
                     state=h.json_text(h.value_state(effective,rows))
                     db.execute('INSERT INTO workout_corrections VALUES (?,?,?,?,?,?,?)',
                                (uuid4().hex,session_id,registry['person_id'],effective['correction_revision']+1,w.now().isoformat(),state,state))
@@ -172,5 +174,9 @@ def delete_exercise(db,person_id,identity,values):
         if db.execute('PRAGMA foreign_key_check').fetchall(): raise StorageError('Deletion foreign key validation failed.')
         # Reuse the same logical audit/snapshot invariants as backup validation,
         # on this uncommitted connection before the caller can commit.
+        if db.execute("PRAGMA user_version").fetchone()[0] >= 15:
+            from .normalized_history import refresh
+            for record in db.execute("SELECT id,person_id FROM workout_registry").fetchall():
+                refresh(db, record["person_id"], record["id"])
         from .maintenance import logical_check_connection
         logical_check_connection(db,db.execute('PRAGMA user_version').fetchone()[0])

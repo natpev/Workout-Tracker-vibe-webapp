@@ -74,7 +74,7 @@ def detailed_rows(person, workouts):
                     if row["target_duration_seconds"] is not None
                     else ""
                 ),
-                legacy_exercise_duration_seconds="",
+                legacy_exercise_duration_seconds=row.get("legacy_duration_seconds") or "",
             )
             if not legacy:
                 for index, set_row in enumerate(row["sets"]):
@@ -102,7 +102,7 @@ def detailed_rows(person, workouts):
                                 if set_row["actual_duration_seconds"] is not None
                                 else ""
                             ),
-                            measurement_origin="recorded_set",
+                            measurement_origin=h.json_text(row["origins"][index]) if "origins" in row else "recorded_set",
                             estimated_weight_lifted_lb=stats.number(value),
                         )
                     )
@@ -260,6 +260,10 @@ def build(person, completed, start, end, zone):
                     measurements.append(
                         ("legacy_duration", value, "seconds (legacy exercise result)")
                     )
+            overall = entry.get("legacy_duration_seconds")
+            if overall is not None:
+                record["legacy_duration"] = overall if record["legacy_duration"] is None else max(overall, record["legacy_duration"])
+                measurements.append(("legacy_duration", overall, "seconds (exercise result)"))
             # Every enabled actual axis gets its own series; legacy durations
             # cannot masquerade as individual-set performance.
             for axis, value, unit in measurements:
@@ -420,7 +424,7 @@ def pdf_bytes(report):
             Spacer(1, 12),
             text("Historical interpretation", "Heading2"),
             text(
-                "New records show actual set results. Legacy unknown set status remains unknown. Actual legacy repetitions are labeled as recorded; otherwise original sets × target reps are an estimate. A legacy duration is one exercise-level result, never distributed across sets. Weight Basis and corrections are applied once. One short ton is 2,000 lb."
+                "Set results retain their original targets. Original exercise-level durations remain separate from individual sets. Weight Basis and corrections are applied once. One short ton is 2,000 lb."
             ),
         ]
     )

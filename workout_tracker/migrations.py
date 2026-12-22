@@ -1,5 +1,5 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
-"""Explicit known-schema -> target-2-through-14 candidate migration called only by the CLI.
+"""Explicit known-schema -> target-2-through-15 candidate migration called only by the CLI.
 
 Reads the original SQLite database and copies it with SQLite's backup API.
 Only the new candidate receives DDL. Fully validated candidates are selected by
@@ -87,6 +87,10 @@ def _upgrade_candidate(connection, target_version=2):
             from .ego_schema import upgrade_ego
             upgrade_ego(connection)
             connection.execute("INSERT INTO schema_migrations VALUES (14, 'ego_lifts_and_garmin_precision')")
+        if current < 15 and target_version >= 15:
+            from .normalized_schema import upgrade
+            upgrade(connection)
+            connection.execute("INSERT INTO schema_migrations VALUES (15, 'normalized_legacy_history')")
         connection.execute(f"PRAGMA user_version={target_version}")
         connection.commit()
     except Exception:
@@ -137,13 +141,13 @@ def _write_manifest(path, selection):
 def _migrate_storage(value, target_version=2):
     """Upgrade explicitly; keep original and failed candidates for inspection.
 
-    Known schemas 1–13 may upgrade to supported targets through 14. A matching target
+    Known schemas 1–14 may upgrade to supported targets through 15. A matching target
     invocation is a read-only no-op; downgrades and unknown versions are refused. The caller must stop external tools and
     workers not following our locking protocol before requesting maintenance.
     """
     with storage_lock(value, exclusive=True, nonblocking=True) as root:
         source = _inspect_unlocked(root)
-        if target_version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14) or source["schema_version"] > target_version:
+        if target_version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15) or source["schema_version"] > target_version:
             raise StorageError("Unsupported migration target; downgrade is not permitted.")
         if source["schema_version"] == target_version:
             return {"changed": False, "schema_version": target_version}
@@ -199,8 +203,13 @@ def _migrate_storage(value, target_version=2):
                     existing += ['workout_sets', 'historical_sets', 'workout_weighin_prompts']
                     from .garmin import verify_rounding
                     verify_rounding(source_connection, target_connection)
+                if source["schema_version"] >= 14:
+                    # Schema 15 changes only new derived tables. Compare every old
+                    # cell, including body weights, Ego attempts and their audits.
+                    existing = [r[0] for r in source_connection.execute(
+                        "SELECT name FROM sqlite_schema WHERE type='table' AND substr(name,1,7)!='sqlite_'")]
                 for name in existing:
-                    if name in ('exercise_defaults','routine_exercises','exercises'):
+                    if source['schema_version'] < 14 and name in ('exercise_defaults','routine_exercises','exercises'):
                         # Configurations were compared semantically above, with
                         # every identity/value and declared allowance verified.
                         # Count rows too, including initially empty tables. Do
@@ -233,8 +242,8 @@ def _migrate_storage(value, target_version=2):
                     source_connection.row_factory=sqlite3.Row
                     target_connection.row_factory=sqlite3.Row
                     for person, in source_connection.execute('SELECT id FROM people'):
-                        before_history=all_completed(source_connection,person)
-                        after_history=all_completed(target_connection,person)
+                        before_history=all_completed(source_connection,person, normalized=False)
+                        after_history=all_completed(target_connection,person, normalized=False)
                         if len(before_history)!=len(after_history):
                             raise StorageError('Migration changed completed history.')
                         for (old_parent,old_rows),(new_parent,new_rows) in zip(before_history,after_history):
@@ -310,7 +319,7 @@ def _validate_candidate(root, candidate, selection):
     maintenance call. The public inspect_storage always reads active.json.
     """
     details = _inspect_unlocked(root, selection=selection)
-    if details["schema_version"] not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14) or details["database"] != candidate:
+    if details["schema_version"] not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15) or details["database"] != candidate:
         raise StorageError("Candidate schema validation failed.")
 
 

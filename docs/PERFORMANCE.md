@@ -1,4 +1,4 @@
-# Local performance checks for Workout Tracker 1.2.0
+# Local performance checks for Workout Tracker
 
 **SHAMELESSLY VIBE-CODED 🤖**
 
@@ -177,3 +177,46 @@ Jinja rendering.
   records still rank matching attempts in SQLite. No indexes were added.
 * Run correctness and query-count tests independently. Fixed millisecond
   thresholds are unreliable on shared hardware.
+
+## Version 1.3.0 mixed historical measurements
+
+`tools/history_performance.py` accepts no storage path. It creates one synthetic
+person with 300 legacy workouts (600 legacy exercise entries), explicitly upgrades
+the temporary candidate, then adds 300 modern workouts with completed and skipped
+sets. The routine has a weighted row and a timed plank. No correction or real
+household data is used in this focused benchmark.
+
+```sh
+baseline=$(mktemp -d)
+git archive ce34428e63989703af53d88f4cb67b0c68cd0fa3 | tar -x -C "$baseline"
+PYTHONPATH="$baseline" .venv/bin/python tools/history_performance.py
+PYTHONPATH=. .venv/bin/python tools/history_performance.py
+```
+
+The same Debian/Python/SQLite environment described above ran these two processes
+sequentially while test suites were idle. Each operation has one first call and
+ten warm calls. Nearest-rank warm p95 is the slowest of those ten samples.
+
+| Operation | 1.2.0 first / median / p95 ms | 1.3.0 first / median / p95 ms | Median change |
+| --- | ---: | ---: | ---: |
+| All-time Progress | 192.50 / 127.34 / 157.30 | 171.69 / 125.26 / 365.27 | 1.6% faster |
+| Initial History page | 22.31 / 10.78 / 11.42 | 21.26 / 11.98 / 13.25 | 1.20 ms slower (11.1%) |
+
+The small median differences do not establish a reliable speed improvement.
+History reads additional normalized set/provenance data; Progress now renders
+only weight and duration points, with one timed point per occurrence. The slowest
+Progress sample shows shared-runner variability and is retained in the table.
+These are local server construction times, not network/browser timings or a
+promise about every machine.
+
+Explicit upgrading of the same 600 legacy entries through the supported older
+prerequisites took 378 ms to schema 14 and 511 ms to schema 15. That additional
+normalization and comprehensive validation cost is paid during maintenance.
+Ordinary reads fetch stored normalized results, check their shape, ownership and
+revision, and do not rederive them. A container regression patches the derivation
+function to fail while History and Progress still render. Corrections verify and
+refresh only their affected workout. Full maintenance continues to recompute and
+validate every normalized result and its provenance.
+
+The retained v1.2.0 comparison above documents the separate verification,
+body-weight and pagination improvements. Those paths and their safety tests remain.

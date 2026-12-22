@@ -26,7 +26,7 @@ def unified_root(ui_root):
                 dict(name=name, measurement_type="time", target_sets="1", seconds="45"),
             )
         workouts.start(db, person, routine, "UTC")
-    migrate_storage(ui_root, 14)
+    migrate_storage(ui_root, 15)
     return ui_root
 
 

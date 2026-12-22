@@ -133,8 +133,8 @@ def test_seven_combinations_autosave_skip_resume_and_complete(
     page.goto(
         base + f"/people/{x['person']}/progress?range=all&exercise={x['exercises'][-1]}"
     )
-    expect(page.locator(".progress-series")).to_have_count(3)
-    assert page.locator(".progress-series[data-kind=reps]").count() == 1
+    expect(page.locator(".progress-series")).to_have_count(2)
+    assert page.locator(".progress-series[data-kind=reps]").count() == 0
     assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
     with database_session(x["root"]) as db:
         assert (
@@ -256,7 +256,7 @@ def test_new_historical_corrections_reports_and_full_restore_workflow(release_pa
     page.goto(
         base + f"/people/{person}/progress?range=all&exercise={x['exercises'][6]}"
     )
-    expect(page.locator(".progress-series")).to_have_count(3)
+    expect(page.locator(".progress-series")).to_have_count(2)
     assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
     page.goto(base + f"/people/{person}/reports?from=2020-01-01&to=2020-01-31")
     with page.expect_download() as pdf:

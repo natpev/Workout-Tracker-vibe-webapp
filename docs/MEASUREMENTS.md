@@ -47,7 +47,8 @@ match the new live-entry behavior.
 Previous performance uses compatible corrected person/exercise history across
 routines. Last session status is separate from the last genuine performance; any
 number of skipped sessions cannot erase the latter's increase recommendation.
-Missing actual legacy reps/durations remain unknown, never invented results.
+On schemas through 14, missing legacy results remain unknown. Schema 15 exposes
+the approved persistent representation described in SCHEMA_15.md.
 
 Corrections append sets in before/after JSON, validated against immutable captured
 capabilities/targets. They never update original set tables. Effective readers
@@ -117,3 +118,13 @@ uses those values on the corresponding Weight + Repetitions axis, including zero
 It still separates exercise IDs, units, meanings and bases. An absent list produces
 no points. On identical chart points, tap again or use the arrow keys to cycle
 through the measurements. Tab reaches each point and Escape closes the tooltip.
+
+## Version 1.3 presentation
+
+Progress has weight and duration axes only. Axis compatibility uses permanent
+exercise ID, unit, Weight Basis and a whitespace/case-normalized meaning.
+Duration uses the longest completed set per occurrence, with the genuine legacy
+overall duration preferred until a deliberate duration correction replaces that
+interpretation. Set numbers are displayed only when known. Repetitions remain
+available in all non-chart measurement interfaces. Shared inputs use Set N reps
+labels while preserving accessible set groups, linked errors and autosave.

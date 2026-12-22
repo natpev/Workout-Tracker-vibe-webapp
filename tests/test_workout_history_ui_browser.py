@@ -57,7 +57,7 @@ def test_readable_workouts_zone_free_history_and_responsive_filters(ui_page,widt
     page.goto(base+f'/people/{a}/history/{saved}');page.get_by_text('Timing diagnostics',exact=True).click()
     expect(page.get_by_text('Stored time zone: '+ZONE,exact=True)).to_be_visible()
     with database_session(root,write=True) as db:draft,_=w.start(db,a,r,ZONE)
-    for position,previous in enumerate(('40.9 lb','00:45','20.0 lb total weight · 6:00')):
+    for position,previous in enumerate(('40.9 lbs','Time: 0:45','20 lbs - Time: 6:00')):
         page.goto(base+f'/people/{a}/workouts/{draft}?position={position}')
         target=page.locator('.target');measurement=page.locator('.last-performed strong')
         expect(measurement).to_contain_text(previous)

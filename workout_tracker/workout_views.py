@@ -80,7 +80,7 @@ def page_context(person_id, session_id, message=None):
             prior, performed = workouts.previous(db, person_id, parent, current)
         return dict(set_values=set_values,artwork=artwork,statistics=statistics,person=owner, workout=parent, entries=rows, current=current, position=position,
                     previous=prior, last_performed=performed, completed=workouts.count_performed(rows), navigation_progress=len(rows) if parent['status']=='completed' else parent['current_position'],
-                    display=workouts.display_measurement, performance_status=workouts.performance_status, message=message, history_enabled=db.execute('PRAGMA user_version').fetchone()[0]>=4,
+                    latest_measurement=workouts.latest_measurement, display=workouts.display_measurement, performance_status=workouts.performance_status, message=message, history_enabled=db.execute('PRAGMA user_version').fetchone()[0]>=4,
                     local_started=datetime.fromisoformat(parent['started_at']).astimezone(ZoneInfo(parent['timezone'])))
 
 

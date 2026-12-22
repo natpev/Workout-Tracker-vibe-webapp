@@ -264,7 +264,8 @@ def test_combined_csv_absent_group_is_three_blanks_and_mode_series_stay_separate
         c.update_entry(db,a,r,item,dict(measurement_type='weight',target_sets='3',target_reps='12',weight_meaning='per hand'))
         manual(db,a,r,'2020-01-02',weight_0='25')
         series=h.chart_series(db,a,{})
-        assert len(series)==3 and [s['combined'] for s in series]==[True,True,False]
+        assert len(series)==2 and all(s['combined'] for s in series)
+        assert [p['raw'] for p in series[0]['points']]==[200,250]
         other=c.create_routine(db,a,'Other')
         row=c.add_entry(db,a,other,dict(name='Unrelated curl',measurement_type='weight',target_sets='2',target_reps='15'))
         curl=c.entry(db,a,other,row)['exercise_id']

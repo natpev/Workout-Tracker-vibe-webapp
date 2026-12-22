@@ -57,9 +57,10 @@ def test_migrated_repetitions_and_corrections_agree_in_all_readers(tmp_path, ver
 
         def repetitions():
             charts = h.chart_series(db, owner, {"exercise": exercise})
-            (result,) = [chart for chart in charts if chart["kind"] == "reps"]
-            assert result["weight_basis"] == "per_side"
-            return [point["raw"] for point in result["points"]]
+            assert not any(chart["kind"] == "reps" for chart in charts)
+            row = h.effective(db, owner, identity)[1][0]
+            assert row["weight_basis"] == "per_side"
+            return row["actual_reps"]
 
         assert repetitions() == [12, 10, 0]
         h.correct(
@@ -94,7 +95,7 @@ def test_migrated_repetitions_and_corrections_agree_in_all_readers(tmp_path, ver
     detail = client.get(f"/people/{owner}/history/{identity}").text
     assert "Set 3: 0" in detail and "Set 2 repetitions: 10 → 12" in detail
     assert "Weight: 40.0 lb → 45.0 lb" in detail
-    assert "Set 3: 0 reps" in client.get(f"/people/{owner}/progress?range=all").text
+    assert 'data-kind="reps"' not in client.get(f"/people/{owner}/progress?range=all").text
 
 
 def test_targeted_history_and_reuse(root110):

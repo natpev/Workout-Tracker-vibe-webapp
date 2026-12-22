@@ -6,7 +6,7 @@ This application was built with a healthy dose of AI, questionable amounts of co
 
 ## Current release and scope
 
-Version 1.2.0 targets schema 14. The user authorizes implementation, verification
+Version 1.3.0 targets schema 15. The user authorizes implementation, verification
 and direct main merging for this release, without a pull request or PR API attempt.
 Never deploy, access production workout data, force-push, bypass protections,
 discard unrelated work or investigate the excluded duplicate/orphaned-history issue.
@@ -67,7 +67,7 @@ mobile navigation, one exercise per screen, themes, accent colors and local asse
 - SQL NULL is unknown/unrecorded/skipped, never implicit zero. Explicit set status
   distinguishes incomplete/completed/skipped. The live UI infers completion from
   measurements and skips untouched blanks only on Finish; weight-only sets use Done. Zero weight/reps are valid; duration
-  is positive. Never fabricate old set durations/status or actual repetitions.
+  is positive. Only schema-15 derived history may use the explicitly approved legacy prescription assumptions. Preserve source measurements and provenance. Never apply assumptions to modern skipped or unknown sets.
 - Each person's routines/drafts/results/body weights/Garmin remain independent.
   Exercise definitions/IDs/defaults are shared. Copy only settings, never history.
 - Defaults Only never changes routines/history. Confirmed Apply changes only the
@@ -141,4 +141,4 @@ rather than adding a new obsolete phase checklist for every small patch.
 
 Ego Lifts uses a routine-style Start Ego Lift tile, a dedicated dropdown selection
 screen with shared artwork/latest five attempts, and a separate recording screen.
-Ego History is the third History / Progress tab. Schema 14 is unchanged for v1.2.0.
+Ego History is the third History / Progress tab. Schema 15 adds normalized legacy history without rewriting source snapshots. See docs/SCHEMA_15.md.

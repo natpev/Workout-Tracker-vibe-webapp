@@ -103,10 +103,11 @@ def value_state(parent, rows):
     """Capture only correctable occurrence/measurement fields, not snapshot metadata."""
     return dict(workout_date=parent['workout_date'],workout_time=parent['workout_time'],occurred_at=parent['occurred_at'],
                 entries=[{**{key:row[key] for key in ('id','actual_weight_tenths_lb','actual_duration_seconds','increase_next_time')},
+                          **({'normalized':row['normalized']} if 'normalized' in row else {}),
                           **({'sets':row['sets']} if row.get('capabilities') is not None else {'actual_reps':row['actual_reps']} if row.get('actual_reps') is not None else {})} for row in rows])
 
 
-def validate_state(parent, rows, values):
+def validate_state(parent, rows, values, *, allow_normalized=False):
     """Reject malformed audit payloads before chart/history readers use any values.
 
     Snapshot IDs and fields are fixed. Only bounded integer actual values and
@@ -125,6 +126,32 @@ def validate_state(parent, rows, values):
         if local.date().isoformat()!=values['workout_date'] or local.strftime('%H:%M:%S')!=clock:
             raise ValueError('Correction date/time mismatch')
     for row,value in zip(rows,values['entries']):
+        if "normalized" in value:
+            if not allow_normalized or row.get("capabilities") is not None:
+                raise ValueError("Unsupported normalized correction")
+            raw = {key: item for key, item in value.items() if key != "normalized"}
+            expected = {"id", "actual_weight_tenths_lb", "actual_duration_seconds", "increase_next_time"}
+            if set(raw) not in (expected, expected | {"actual_reps"}):
+                raise ValueError("Invalid converted correction fields")
+            for field, minimum in (("actual_weight_tenths_lb", 0), ("actual_duration_seconds", 1)):
+                item = raw[field]
+                if item is not None and (type(item) is not int or not minimum <= item <= w.MAX_INTEGER):
+                    raise ValueError("Invalid converted scalar")
+            if row["measurement_type"] == "weight" and raw["actual_duration_seconds"] is not None:
+                raise ValueError("Unexpected duration")
+            if row["measurement_type"] == "time" and raw["actual_weight_tenths_lb"] is not None:
+                raise ValueError("Unexpected weight")
+            from .repetitions import validate as validate_reps
+            validate_reps(row, raw.get("actual_reps"))
+            from .normalized_history import validate_extension
+            validate_extension(dict(row, **raw), value["normalized"])
+            performed = any(s["status"] == "completed" for s in value["normalized"]["sets"])
+            flag = raw["increase_next_time"]
+            if performed and (type(flag) is not int or flag not in (0, 1)):
+                raise ValueError("Invalid converted increase flag")
+            if not performed and (flag is not None or raw["actual_weight_tenths_lb"] is not None or raw["actual_duration_seconds"] is not None):
+                raise ValueError("Skipped converted exercise must retain NULLs")
+            continue
         if row.get('capabilities') is not None:
             from .measurements import validate
             expected={'id','actual_weight_tenths_lb','actual_duration_seconds','increase_next_time','sets'}
@@ -158,7 +185,7 @@ def validate_state(parent, rows, values):
             raise ValueError('Invalid audit flag')
 
 
-def effective(db, person_id, identity):
+def raw_effective(db, person_id, identity):
     """Overlay latest appended values; original records and immutable fields stay intact."""
     parent,rows=original(db,person_id,identity)
     latest=db.execute('SELECT * FROM workout_corrections WHERE workout_id=? AND person_id=? ORDER BY revision DESC LIMIT 1',(identity,person_id)).fetchone()
@@ -166,7 +193,7 @@ def effective(db, person_id, identity):
     if latest:
         try:
             values=json.loads(latest['after_json'])
-            validate_state(parent,rows,values)
+            validate_state(parent,rows,values, allow_normalized=db.execute("PRAGMA user_version").fetchone()[0]>=15)
             for row,measurement in zip(rows,values['entries']):
                 row.update(measurement)
                 if 'actual_reps_json' in row:
@@ -178,6 +205,15 @@ def effective(db, person_id, identity):
     from .basis import overlay
     overlay(db,person_id,identity,rows)
     return parent,rows
+
+
+def effective(db, person_id, identity, *, normalized_rows=None):
+    """Read corrected source values, then the durable schema-15 representation."""
+    parent, rows = raw_effective(db, person_id, identity)
+    if db.execute("PRAGMA user_version").fetchone()[0] >= 15:
+        from .normalized_history import apply
+        apply(db, parent, rows, normalized_rows)
+    return parent, rows
 
 
 def audit(db, person_id, identity):
@@ -199,11 +235,20 @@ def chronology(parent):
     return parent['workout_date'],clock,parent['entered_at'],parent['id']
 
 
-def all_completed(db, person_id):
+def all_completed(db, person_id, *, normalized=True):
     """Unify completed native/manual sources; discarded and active drafts are excluded."""
     schema4(db);c.person(db,person_id,archived=True)
     identities=[row[0] for row in db.execute("SELECT id FROM workout_sessions WHERE person_id=? AND status='completed' UNION ALL SELECT id FROM historical_workouts WHERE person_id=?",(person_id,person_id))]
-    return sorted([effective(db,person_id,identity) for identity in identities],key=lambda pair:chronology(pair[0]),reverse=True)
+    saved = None
+    if normalized and db.execute("PRAGMA user_version").fetchone()[0] >= 15:
+        saved = {}
+        for source in ("live", "historical"):
+            for result in db.execute(f"SELECT * FROM normalized_{source}_entries WHERE person_id=?", (person_id,)):
+                saved.setdefault(result["workout_id"], {})[result["entry_id"]] = result
+    return sorted([
+        effective(db,person_id,identity,normalized_rows=saved.get(identity,{}) if saved is not None else None)
+        if normalized else raw_effective(db,person_id,identity) for identity in identities],
+        key=lambda pair:chronology(pair[0]),reverse=True)
 
 
 def filters(values):
@@ -265,32 +310,11 @@ def chart_series(db, person_id, values, *, completed=None):
         for row in rows:
             if values.get('exercise') and row['exercise_id']!=values['exercise']:
                 continue
-            if row.get('capabilities') is not None:
-                from .measurement_charts import append_series
-                append_series(groups,parent,row);continue
-            # Keep each legacy weight axis intact and expose recorded reps
-            # separately. A missing array has no recorded repetitions to plot.
-            if row.get("actual_reps") is not None:
-                from .measurement_charts import append_series
-                append_series(groups, parent, row)
-            # A combined snapshot contributes two independent numerical axes,
-            # grouped together in the UI but never mixed with ordinary modes.
-            combined = row['measurement_type']=='weight_duration'
-            axes = ('weight','time') if combined else (row['measurement_type'],)
-            for axis in axes:
-                key=(row['exercise_id'],row['measurement_type'],row['unit'],row['weight_meaning'],row.get('weight_basis','not_configured'),axis)
-                series=groups.setdefault(key,dict(name=row['name'],weight_basis=row.get('weight_basis','not_configured'),kind=axis,combined=combined,meaning=row['weight_meaning'],exercise_id=row['exercise_id'],points=[],records=[],highest=None,targets=set()))
-                value=row['actual_weight_tenths_lb'] if axis=='weight' else row['actual_duration_seconds']
-                label=w.display_measurement(dict(actual_weight_tenths_lb=value if axis=='weight' else None,actual_duration_seconds=value if axis=='time' else None))
-                target = row['target_duration_seconds'] if combined and axis=='time' else None
-                target_label = f'{target//60}:{target%60:02d}' if target is not None else None
-                if target is not None:series['targets'].add(target)
-                series['records'].append(dict(date=parent['workout_date'],time=parent['workout_time'],label=label,target_label=target_label,workout_id=parent['id']))
-                if value is not None:
-                    point=dict(date=parent['workout_date'],time=parent['workout_time'],raw=value,label=label,target_label=target_label,
-                               xday=date.fromisoformat(parent['workout_date']).toordinal()+_day_fraction(parent['workout_time']))
-                    series['points'].append(point)
-                    series['highest']=point if series['highest'] is None or value>series['highest']['raw'] else series['highest']
+            from .measurement_charts import append_series
+            append_series(groups, parent, row)
+    for key, series in groups.items():
+        counterpart = groups.get((*key[:-1], "time" if key[-1] == "weight" else "weight"))
+        series["combined"] = bool(counterpart and (series["paired"] or counterpart["paired"]))
     for series in groups.values():
         points=series['points']
         if not points: continue
@@ -404,6 +428,9 @@ def complete_historical(db, person_id, form_id, values):
         if row.get('capabilities') is not None:
             from .measurements import insert_sets
             insert_sets(db,stored[0],result['sets'],'historical')
+    if db.execute("PRAGMA user_version").fetchone()[0] >= 15:
+        from .normalized_history import refresh
+        refresh(db, person_id, identity)
     return identity
 
 
@@ -416,7 +443,10 @@ def validate_chain(db, person_id, identity):
         for index, change in enumerate(audit(db, person_id, identity), 1):
             if change["revision"] != index or change["before"] != current:
                 raise StorageError("Correction audit chain verification failed.")
-            validate_state(parent, rows, change["after"])
+            validate_state(parent, rows, change["after"], allow_normalized=db.execute("PRAGMA user_version").fetchone()[0]>=15)
+            if db.execute("PRAGMA user_version").fetchone()[0] >= 15:
+                from .normalized_history import verify_transition
+                verify_transition(rows, current, change["after"])
             current = change["after"]
     except (ValueError, TypeError, LookupError, OverflowError, RecursionError) as error:
         raise StorageError("Correction audit validation failed.") from error
@@ -426,6 +456,9 @@ def correct(db, person_id, identity, values):
     """Append before/after values after confirmation and compare-and-swap revision."""
     validate_chain(db, person_id, identity)
     parent,rows=effective(db,person_id,identity)
+    if db.execute("PRAGMA user_version").fetchone()[0] >= 15:
+        from .normalized_history import verify_before_correction
+        verify_before_correction(db, person_id, identity, rows)
     if values.get('confirm')!='yes':
         raise c.ValidationError('Confirm the correction before applying it.')
     if values.get('correction_revision')!=str(parent['correction_revision']):
@@ -442,12 +475,28 @@ def correct(db, person_id, identity, values):
         # unchanged. A repeated-hour fold change must retain its new UTC instant.
         stamp=parent['occurred_at']
     after=dict(workout_date=day,workout_time=clock,occurred_at=stamp,entries=entered_measurements(rows,values,db.execute('PRAGMA user_version').fetchone()[0]>=10))
+    visible_before = dict(
+        workout_date=parent["workout_date"], workout_time=parent["workout_time"],
+        occurred_at=parent["occurred_at"],
+        entries=[{key: row[key] for key in result} for row,result in zip(rows,after["entries"])])
+    if after == visible_before:
+        raise c.ValidationError("No corrected values were changed.")
+    if db.execute("PRAGMA user_version").fetchone()[0] >= 15:
+        from .normalized_history import correction
+        _, raw_rows = raw_effective(db, person_id, identity)
+        after["entries"] = [
+            correction(raw, shown, entered) if raw.get("capabilities") is None else entered
+            for raw, shown, entered in zip(raw_rows, rows, after["entries"])
+        ]
     latest=db.execute('SELECT after_json FROM workout_corrections WHERE workout_id=? ORDER BY revision DESC LIMIT 1',(identity,)).fetchone()
-    before=json.loads(latest[0]) if latest else value_state(parent,rows)
+    before=json.loads(latest[0]) if latest else value_state(*raw_effective(db,person_id,identity))
     if after==before:
         raise c.ValidationError('No corrected values were changed.')
     db.execute('INSERT INTO workout_corrections VALUES (?,?,?,?,?,?,?)',
                (uuid4().hex,identity,person_id,parent['correction_revision']+1,w.now().isoformat(),json_text(before),json_text(after)))
+    if db.execute("PRAGMA user_version").fetchone()[0] >= 15:
+        from .normalized_history import refresh
+        refresh(db, person_id, identity)
     return parent['correction_revision']+1
 
 

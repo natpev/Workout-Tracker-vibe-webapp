@@ -77,7 +77,7 @@ def test_historical_entry_correction_charts_filters_themes_and_snapshot(history_
     expect(page.locator('.progress-series')).to_have_count(2)
     expect(page.locator('circle.chart-point')).to_have_count(2)
     expect(page.get_by_text('0.0 lb',exact=True).first).to_be_visible()
-    expect(page.get_by_text('Longest logged duration',exact=False)).to_contain_text('01:05')
+    expect(page.get_by_text('Longest logged duration',exact=False)).to_contain_text('1:05')
     chart_url=page.url
     page.goto(address+'/settings')
     for theme in ('light','dark','auto'):

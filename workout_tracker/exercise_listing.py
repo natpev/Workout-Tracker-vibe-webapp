@@ -101,7 +101,7 @@ def chart_order(db, person, filters, completed, names):
         axes = (
             tuple(
                 name
-                for bit, name in ((1, "weight"), (2, "reps"), (4, "time"))
+                for bit, name in ((1, "weight"), (4, "time"))
                 if row["capabilities"] & bit
             )
             if row and "capabilities" in row.keys() and row["capabilities"] is not None
@@ -110,6 +110,8 @@ def chart_order(db, person, filters, completed, names):
             else (kind,)
         )
         for axis in axes:
+            if axis == "reps":
+                continue
             series.append(
                 dict(
                     exercise_id=identity,

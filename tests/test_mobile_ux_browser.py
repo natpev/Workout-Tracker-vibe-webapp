@@ -74,7 +74,7 @@ def test_complete_person_routine_workout_exit_switch_resume_and_history(ux_brows
     page.get_by_role('button',name='Start workout',exact=True).click()
     path=page.url
     expect(page.get_by_label('Weight (lb)')).to_have_value('')
-    expect(page.get_by_text('Last performed:',exact=False)).to_contain_text('42.5 lb')
+    expect(page.get_by_text('Latest:',exact=False)).to_contain_text('42.5 lbs')
     expect(page.get_by_text('Increase ↑',exact=True)).to_be_visible()
     expect(page.get_by_role('button',name='Open navigation')).to_have_count(0)
     page.get_by_label('Weight (lb)').fill('40.99')

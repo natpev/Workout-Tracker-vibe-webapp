@@ -309,6 +309,9 @@ def finish(db, person_id, session_id, values):
     stamp = now().isoformat()
     db.execute("UPDATE workout_sessions SET status='completed',finished_at=?,updated_at=? WHERE id=? AND person_id=?",
                (stamp, stamp, session_id, person_id))
+    if db.execute("PRAGMA user_version").fetchone()[0] >= 15:
+        from .normalized_history import refresh
+        refresh(db, person_id, session_id)
     return session(db, person_id, session_id)
 
 
@@ -362,6 +365,9 @@ def display_measurement(entry):
                     duration=row['actual_duration_seconds'];readings.append(f'{duration//60}:{duration%60:02d}')
                 value=' · '.join(readings) or 'Completed'
             parts.append(f'Set {index+1}: {value}')
+        if entry.get("legacy_duration_seconds") is not None:
+            duration = entry["legacy_duration_seconds"]
+            parts.append(f"Recorded duration: {duration//60}:{duration%60:02d}")
         return '; '.join(parts)
     weight, duration = entry['actual_weight_tenths_lb'], entry['actual_duration_seconds']
     if weight is not None and duration is not None:
@@ -383,3 +389,39 @@ def performance_status(entry):
         completed=sum(row['status']=='completed' for row in entry['sets'])
         return 'Skipped' if completed==0 else 'Completed' if completed==len(entry['sets']) else 'Partially completed'
     return 'Completed' if count_performed([entry]) else 'Skipped'
+
+
+def latest_measurement(entry):
+    """Compact actual performance, retaining unknown or skipped set positions."""
+    if entry is None:
+        return "No previous performance"
+    # Pre-registry compatibility readers return sqlite.Row; modern readers use dicts.
+    entry = dict(entry)
+    parts = []
+    weight = entry["actual_weight_tenths_lb"]
+    if weight is not None:
+        from .csv_export import weight as formatted_weight
+        parts.append(formatted_weight(weight) + " lbs")
+    sets = entry.get("sets")
+    if sets is not None:
+        if entry["capabilities"] & 2:
+            parts.append("Reps: " + "-".join(
+                str(row["actual_reps"]) if row["status"] == "completed" and row["actual_reps"] is not None
+                else "Skipped" if row["status"] == "skipped" else "?" for row in sets))
+        if entry["capabilities"] & 4:
+            from .csv_export import duration
+            recorded = entry.get("legacy_duration_seconds")
+            if recorded is not None and entry.get("prefer_legacy_duration", True):
+                parts.append("Time: " + duration(recorded))
+            else:
+                parts.append("Time: " + " / ".join(
+                    duration(row["actual_duration_seconds"]) if row["status"] == "completed" and row["actual_duration_seconds"] is not None
+                    else "Skipped" if row["status"] == "skipped" else "?" for row in sets))
+    else:
+        actual = entry.get("actual_reps")
+        if actual is not None:
+            parts.append("Reps: " + "-".join(str(value) for value in actual))
+        if entry["actual_duration_seconds"] is not None:
+            from .csv_export import duration
+            parts.append("Time: " + duration(entry["actual_duration_seconds"]))
+    return " - ".join(parts) or "No previous performance"

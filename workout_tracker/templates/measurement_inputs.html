@@ -28,10 +28,10 @@
       {% set suffix = prefix~'_'~index %}
       {% set group = 'set'~suffix %}
       <div class="set-result" id="{{ group }}" data-set-row role="group" aria-labelledby="{{ group }}-label" tabindex="-1">
-        <h3 id="{{ group }}-label">Set {{ index+1 }}</h3>
+        <h3 id="{{ group }}-label"{% if row.capabilities in [2,3,6,7] %} class="visually-hidden"{% endif %}>Set {{ index+1 }}</h3>
         {% if row.capabilities in [2,3,6,7] %}
           {% set reps = 'reps'~suffix %}
-          <label>Repetitions
+          <label for="{{ reps }}">Set {{ index+1 }} reps
             <input type="text" inputmode="numeric" autocomplete="off" maxlength="5"
                    id="{{ reps }}" name="{{ reps }}" data-set-input placeholder="—"
                    value="{{ values.get(reps,'') }}" {{ described([reps,group],errors) }}>

@@ -262,3 +262,36 @@ Existing services acquire this behavior through an explicit host-service refresh
 
 CI checks out repository history because the retained mobile screenshot test
 reads its original baseline commit. A shallow checkout cannot run that assertion.
+
+## Version 1.3.0 verification
+
+The reviewed v1.2.0/schema-14 baseline passed all 870 backend tests. The release
+adds real schema-9/10 legacy fixtures upgraded through 15, field provenance,
+original-cell and file preservation, exact configuration checks, audit
+transitions, candidate failure, restored archives, deletion, NULL/zero and
+corrected duration cases. The conversion-focused backend fixtures convert 133
+legacy source entries per full run, including 120 in the primary matrix and 13
+from the retained basis-conversion household. Four new Chromium cases add 36
+legacy entries and check phone/desktop sizes in both themes. The new real-image
+Docker rehearsal adds nine legacy entries and verifies candidate conversion,
+backup/restore and absence of request-time conversion or startup migration.
+
+The old repetition-chart assertions now assert absence of those graphs and
+retain checks for the same values in effective history, reports and CSV.
+Keyboard overlap coverage now uses coincident weight points. Compact previous
+performance assertions follow the requested Latest text. No data-protection,
+migration or autosave assertion was removed to obtain a passing result.
+
+README features, installation commands, CLI flags, Compose configuration, links
+and recovery instructions were reviewed. Commands were checked against Compose
+and the real maintenance CLI. The beginner opening and disclosure remain.
+Schema 15 requires explicit consent and a separate candidate. All development
+uses disposable data. Final results and measured request times are recorded in
+the release verification report.
+
+The retained schema-3 browser completion/resume test also exposed and now covers
+SQLite Row compatibility in compact previous-performance formatting. A small
+backend regression checks that boundary directly. Final verification outcomes
+are recorded in the release report; the first full local Chromium run included
+outdated chart expectations and this formatting error, so its initial failures
+are not counted as a passing suite.

@@ -42,7 +42,7 @@ def test_release_metadata_never_opens_or_initializes_storage(tmp_path):
     assert result.exit_code == 0, result.output
     assert json.loads(result.output) == {'app_version': APP_VERSION,
                                        'target_schema_version': TARGET_SCHEMA_VERSION}
-    assert TARGET_SCHEMA_VERSION == 14 and not absent.exists()
+    assert TARGET_SCHEMA_VERSION == 15 and not absent.exists()
 
 
 def cells(db):

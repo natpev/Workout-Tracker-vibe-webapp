@@ -43,6 +43,7 @@ def column_labels(kind,modern):
         if caps&2:labels.append('Actual Repetitions by Set')
         if caps&4:labels.append('Actual Durations by Set')
         labels.append('Set Statuses')
+        labels.append('Original Exercise Duration')
         return tuple(labels)
     labels=(('Weight (lb)','Duration','Sets × Target Duration') if kind=='weight_duration' else ('Weight (lb)','Sets × Reps') if kind=='weight' else ('Duration','Sets × Target Duration'))
     return labels+('Actual Repetitions by Set',) if modern and kind=='weight' else labels
@@ -59,6 +60,8 @@ def flex_cells(row):
     if caps&2:cells.append('; '.join('' if s['actual_reps'] is None else str(s['actual_reps']) for s in row['sets']))
     if caps&4:cells.append('; '.join('' if s['actual_duration_seconds'] is None else duration(s['actual_duration_seconds']) for s in row['sets']))
     cells.append('; '.join(s['status'] for s in row['sets']))
+    recorded = row.get("legacy_duration_seconds")
+    cells.append("" if recorded is None else duration(recorded))
     return tuple(cells)
 
 
