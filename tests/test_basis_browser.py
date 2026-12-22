@@ -124,7 +124,8 @@ def test_manual_history_actual_reps_corrections_and_legacy_display(basis_page):
     expect(page.get_by_text('Set 3: 0',exact=True).first).to_be_visible()
     expect(page.locator('.audit-record')).to_have_count(1)
     page.goto(base+f"/people/{x['a']}/history/{x['first']}")
-    expect(page.get_by_text('Actual repetitions were not recorded. Estimates use the prescribed targets.',exact=True).first).to_be_visible()
+    # The concise source-value message retains unknown actuals without estimate text.
+    expect(page.get_by_text('Actual repetitions were not recorded.',exact=True).first).to_be_visible()
     page.get_by_role('link',name='Correct saved workout',exact=True).click()
     expect(page.locator('[name=reps_0_0]')).to_have_value('')
     for index,value in enumerate(('12','10','0')):page.locator(f'[name=reps_0_{index}]').fill(value)
