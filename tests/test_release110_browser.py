@@ -178,7 +178,7 @@ def test_early_per_set_input_survives_delayed_autosave_initialization(release_pa
         page.locator('[name=done_0]').check()
     else:
         page.locator('[name=seconds_0]').fill('0')
-    page.wait_for_function("document.querySelector('script[src*=\"workout.js\"]') !== null")
+    page.wait_for_function("() => document.querySelector('script[src*=\"workout.js\"]') !== null")
     assert len(held) == 1
     with page.expect_response('**/draft') as response:
         held[0].continue_()

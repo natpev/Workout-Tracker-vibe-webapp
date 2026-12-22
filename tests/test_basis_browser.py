@@ -179,7 +179,7 @@ def test_stale_focus_marker_follows_server_workout_state(basis_page, outcome):
                 current_position=str(parent['current_position']), view_position='0',
                 weight='41', reps_0='12', reps_1='10', reps_2='0'))
     page.goto(base + dashboard)
-    page.wait_for_function("sessionStorage.getItem('workout-focus') === null")
+    page.wait_for_function("() => sessionStorage.getItem('workout-focus') === null")
     pw.expect(page).to_have_url(base + dashboard)
     pw.expect(page.get_by_role('heading', name='Estimated Total Weight Lifted', exact=True)).to_be_visible()
 
@@ -198,7 +198,7 @@ def test_typing_before_autosave_script_loads_is_not_lost(basis_page, position):
         page.locator('[name=reps_2]').fill('0')
     else:
         page.locator('[name=seconds]').fill('0')
-    page.wait_for_function("document.querySelector('script[src*=\"workout.js\"]') !== null")
+    page.wait_for_function("() => document.querySelector('script[src*=\"workout.js\"]') !== null")
     assert len(held) == 1
     with page.expect_response('**/draft') as response:
         held[0].continue_()
