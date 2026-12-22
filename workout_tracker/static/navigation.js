@@ -49,9 +49,19 @@
     } else if (previous && !location.pathname.includes(`/workouts/${previous.id}`)) {
       // Native Back can land on a management screen. Return to the draft rather
       // than offering unrestricted switching; Exit Workout explicitly releases it.
-      fetch(previous.url, {credentials:"same-origin"}).then((response) => {
-        if (response.status === 404) sessionStorage.removeItem(key);
-        else if (response.ok) location.replace(previous.url);
+      fetch(previous.url, {credentials:"same-origin", cache:"no-store"}).then(async (response) => {
+        // Completion may happen in another tab, or before its deferred script
+        // clears this marker. A successful GET can therefore be a saved workout.
+        // Read the server's release marker instead of treating every 200 as a draft.
+        const documentState = response.ok
+          ? new DOMParser().parseFromString(await response.text(), "text/html").body
+          : null;
+        const current = JSON.parse(sessionStorage.getItem(key) || "null");
+        // A slow check must not clear or redirect a newer workout's focus marker.
+        if (!current || current.id !== previous.id || current.url !== previous.url) return;
+        if (response.status === 404 || documentState?.dataset.releaseWorkout === previous.id) {
+          sessionStorage.removeItem(key);
+        } else if (response.ok) location.replace(previous.url);
       }).catch(() => { /* No network: beforeunload/input warning remains authoritative. */ });
     }
   } catch { /* Workflow assistance is best effort; no shared authentication state. */ }

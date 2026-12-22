@@ -295,3 +295,11 @@ backend regression checks that boundary directly. Final verification outcomes
 are recorded in the release report; the first full local Chromium run included
 outdated chart expectations and this formatting error, so its initial failures
 are not counted as a passing suite.
+
+A later main workflow replay exposed a retained navigation race: a stale
+tab-local focus marker treated every successful workout GET as an active draft.
+Two deterministic Chromium cases now complete/discard a workout from a separate
+transaction while its old tab remains open. They verify active-draft redirection
+still works, then require the dashboard to remain visible after completion or
+discard. Both cases failed on the old helper. The helper now reads the server's
+release marker and rechecks the current tab marker before changing navigation.

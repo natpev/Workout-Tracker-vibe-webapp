@@ -152,3 +152,33 @@ def test_new_exercise_native_required_basis_and_permanent_saved_value(basis_page
     page.goto(base+f"/people/{x['a']}/exercises/{e}/defaults")
     expect(page.locator('[name=weight_basis]')).to_have_count(0)
     expect(page.get_by_text('Total Weight',exact=True)).to_be_visible()
+
+
+@pytest.mark.parametrize('outcome', ['completed', 'discarded'])
+def test_stale_focus_marker_follows_server_workout_state(basis_page, outcome):
+    """A completed/discarded draft in another tab cannot recapture the dashboard."""
+    page, base, x = basis_page
+    with database_session(x['root']) as db:
+        identity = w.active(db, x['a'])['id']
+    workout = f"/people/{x['a']}/workouts/{identity}"
+    dashboard = f"/people/{x['a']}"
+    page.goto(base + workout)
+    # Active drafts retain the existing Back/navigation focus protection.
+    page.goto(base + dashboard)
+    pw.expect(page.locator('#workout-form')).to_be_visible()
+    pw.expect(page).to_have_url(base + workout)
+    # Simulate completion/discard from another tab. This tab's marker is stale.
+    with database_session(x['root'], write=True) as db:
+        parent = w.session(db, x['a'], identity)
+        if outcome == 'discarded':
+            w.discard(db, x['a'], identity, dict(revision=str(parent['revision']), confirm='yes'))
+        else:
+            row = w.entries(db, x['a'], identity)[0]
+            w.finish(db, x['a'], identity, dict(
+                revision=str(parent['revision']), entry_id=row['id'],
+                current_position=str(parent['current_position']), view_position='0',
+                weight='41', reps_0='12', reps_1='10', reps_2='0'))
+    page.goto(base + dashboard)
+    page.wait_for_function("sessionStorage.getItem('workout-focus') === null")
+    pw.expect(page).to_have_url(base + dashboard)
+    pw.expect(page.get_by_role('heading', name='Estimated Total Weight Lifted', exact=True)).to_be_visible()

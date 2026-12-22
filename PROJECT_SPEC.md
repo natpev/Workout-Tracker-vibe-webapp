@@ -273,3 +273,7 @@ results, provenance and candidate verification. Original sources and audit rows
 remain immutable. Progress shows compatible weight and duration axes, with one
 longest duration per completed occurrence. Repetition graphs are removed. Actual
 reps remain in history, corrections, exports and concise Latest summaries.
+
+The workout-focus helper must distinguish an active draft from a successfully
+served completed/discarded workout. A stale tab marker must not redirect away
+from the dashboard after another tab completes or discards that workout.

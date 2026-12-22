@@ -621,3 +621,5 @@ workout context in their tooltips.
 The workout screen uses concise previous performance such as
 **Latest: 40 lbs - Reps: 12-12-12** and **Set 1 reps** labels.
 Current inputs remain blank and autosave retains its focus/cursor protections.
+The tab’s workout-focus helper checks the server’s completed/discarded state,
+so an older tab marker cannot pull you back into an already finished workout.
