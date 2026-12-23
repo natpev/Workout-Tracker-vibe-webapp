@@ -311,3 +311,15 @@ Two modern per-set cases cover early Done plus zero weight and invalid duration.
 Initialization now notices differences from rendered defaults and uses the same
 serialized autosave path. These checks preserve text, focus, zero and server
 validation; ordinary unchanged forms produce no new request.
+
+## Version 1.4.0 verification
+
+Run the backend, Chromium and full opt-in Docker commands above. Include
+tests/test_native_conversion.py, tests/test_start_sync.py, the seven capability
+cases and tests/test_release130_browser.py. The scale rehearsal builds only
+synthetic records, including 30 submitted forms with 210 snapshots and two
+unused forms with 14. The archived Weight Basis fixture independently tests
+prior conversions. Exercise a failed final report write and retry, then verify
+the selected source bytes and original backup. Test the actual packaged upgrade
+from 15 and the same-version update on 16. An unavailable household backup does
+not constitute a successful real-data rehearsal.

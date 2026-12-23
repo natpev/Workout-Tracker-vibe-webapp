@@ -119,3 +119,10 @@ It changes no existing schema-14 cells. Complete verification recomputes the
 approved interpretation and compares every derived value and provenance field.
 Original snapshots and released migration definitions remain intact.
 See [SCHEMA_15.md](SCHEMA_15.md) for correction behavior and recovery.
+
+## Schema 16 native workouts
+
+See [conversion and verification](SCHEMA_16.md) for the current model.
+The earlier schema sections document intermediate upgrades. Explicit migration
+keeps the verified original, a backup, manifest archive and private report under
+the external storage root. Current results never depend on old sidecars.

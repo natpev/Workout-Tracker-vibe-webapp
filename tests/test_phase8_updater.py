@@ -81,6 +81,7 @@ def fixture(tmp_path,schema=5):
     with database_session(storage,write=True) as db:
         a=c.create_person(db,'Fixture');r=c.create_routine(db,a,'Fixture')
         basis=dict(weight_basis='total') if schema>=9 else {}
+        if schema>=16:basis.update(capabilities=3)
         c.add_entry(db,a,r,dict(name='Zero',measurement_type='weight',target_sets='3',target_reps='12',**basis))
         c.add_entry(db,a,r,dict(name='Skip',measurement_type='weight',target_sets='3',target_reps='12',**basis))
         form=h.prepare(db,a,r,dict(workout_date='2020-01-01',workout_time=''),'UTC')

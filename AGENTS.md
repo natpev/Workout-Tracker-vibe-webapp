@@ -6,7 +6,7 @@ This application was built with a healthy dose of AI, questionable amounts of co
 
 ## Current release and scope
 
-Version 1.3.0 targets schema 15. The user authorizes implementation, verification
+Version 1.4.0 targets schema 16. The user authorizes implementation, verification
 and direct main merging for this release, without a pull request or PR API attempt.
 Never deploy, access production workout data, force-push, bypass protections,
 discard unrelated work or investigate the excluded duplicate/orphaned-history issue.
@@ -37,8 +37,7 @@ must fail. This requirement applies to every future release.
 Use Flask, SQLite, responsive HTML/CSS and small local JavaScript modules. Keep
 business validation in shared Python services, not duplicated across seven capability
 combinations. Every new workout uses one exercise-level weight and independent
-set rows for enabled reps/duration/status. Frozen legacy snapshots retain their
-original type/meaning and compatibility readers. See docs/MEASUREMENTS.md.
+set rows for enabled reps/duration/status. Old formats belong only in offline migration and audit checks. See docs/MEASUREMENTS.md.
 
 Comment every source file using valid language syntax. Header disclosure:
 SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
@@ -59,15 +58,15 @@ mobile navigation, one exercise per screen, themes, accent colors and local asse
 - Migration uses a separate copied candidate and explicit consent. Verify exact
   DDL, every old cell/NULL, integrity, foreign keys and logical audit consistency
   before atomic selection. Preserve originals and failed candidates for recovery.
-- Completed snapshots and original set rows are immutable. Corrections append
-  confirmed before/after revisions; all readers use validated effective values.
+- Completed prescriptions stay immutable. Only a confirmed, revision-checked
+  correction may update active results and append its audit atomically.
 - Preserve prior Weight Basis conversions/classification audits exactly once.
   Never restore old conversion writers. Assigned exercise basis remains permanent,
   including when weight tracking is disabled. No name-based identity merging.
 - SQL NULL is unknown/unrecorded/skipped, never implicit zero. Explicit set status
   distinguishes incomplete/completed/skipped. The live UI infers completion from
   measurements and skips untouched blanks only on Finish; weight-only sets use Done. Zero weight/reps are valid; duration
-  is positive. Only schema-15 derived history may use the explicitly approved legacy prescription assumptions. Preserve source measurements and provenance. Never apply assumptions to modern skipped or unknown sets.
+  is positive. Only explicit conversion of pre-set history may use the explicitly approved legacy prescription assumptions. Preserve source measurements and provenance. Never apply assumptions to modern skipped or unknown sets.
 - Each person's routines/drafts/results/body weights/Garmin remain independent.
   Exercise definitions/IDs/defaults are shared. Copy only settings, never history.
 - Defaults Only never changes routines/history. Confirmed Apply changes only the
@@ -169,4 +168,18 @@ rather than adding a new obsolete phase checklist for every small patch.
 
 Ego Lifts uses a routine-style Start Ego Lift tile, a dedicated dropdown selection
 screen with shared artwork/latest five attempts, and a separate recording screen.
-Ego History is the third History / Progress tab. Schema 15 adds normalized legacy history without rewriting source snapshots. See docs/SCHEMA_15.md.
+Ego History is the third History / Progress tab. Read docs/SCHEMA_16.md before touching native history or the conversion ledger.
+
+## PERMANENT database change policy
+
+1. Inspect existing records on an authorized disposable copy before designing changes.
+2. Identify every affected format and conversion case.
+3. Present each case individually to the project owner.
+4. Obtain explicit approval for each case before creating an implementation prompt.
+5. Convert affected records to the approved canonical model on a distinct candidate.
+6. Preserve meaningful originals and audit evidence.
+7. Verify the entire candidate, including data values and ownership.
+8. Refuse activation if any required verification fails.
+9. Retire obsolete active structures and runtime compatibility paths after verified conversion.
+
+Never use permanent runtime compatibility layers to avoid an approved migration.

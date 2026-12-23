@@ -9,7 +9,7 @@ This application was built with a healthy dose of AI, questionable amounts of co
 Use the existing `release/1.4.0` branch from `d88b8c43a232146420518fe5f37a1fa59a303b64`.
 Read AGENTS.md and the owner's approved v1.4.0 scope, then check local status, log,
 diff and remote branches. Baseline release-info returned 1.3.0 / 15. Target is 1.4.0 / 16.
-Work is on the feature branch only. The release metadata and CLI remain at 1.3.0 / 15 until runtime integration. No prior tags were advertised by origin.
+Work is on the feature branch only. The feature branch advertises 1.4.0 / 16 for testing only. No prior tags were advertised by origin.
 
 **Owner clarification approved.** Case 6 covers 32 forms with 224 total snapshots.
 The 30 submitted forms have 210 snapshots matching the 210 historical entries
@@ -162,3 +162,13 @@ lost evidence, failed final report publication, retry and mixed Ego deletion.
 The initial expanded backend run finished with 985 passes and the eight known
 old-schema test failures discussed above. Await a full run after their fixes.
 Next verify collision/partial draft cases and retire runtime compatibility.
+
+Release-candidate metadata checkpoint. The schema 16 target is now available
+by explicit CLI confirmation on the branch. This does not authorize release,
+server changes or merge. Updated the README, project policy, operator guides,
+technical references and user-facing release notes. Documentation tests passed
+3/3, local image built, Compose config validated, and full local backend,
+Chromium and Docker rehearsals launched. CI backend and Docker smoke passed on
+2054ac8, before the independent verifier. Full verification remains outstanding.
+Next complete Case 19 isolation, ensure summary/export fields match native
+semantics and reconcile the outstanding regression results before release.

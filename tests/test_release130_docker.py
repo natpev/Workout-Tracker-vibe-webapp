@@ -40,7 +40,7 @@ app=create_app(dict(TESTING=True,WORKOUT_DATA_ROOT=root))
 assert manifest.read_bytes()==selection and source.read_bytes()==content
 assert app.test_client().get('/health/ready').json['schema_version']==14
 migrate_storage(root,15)
-assert source.read_bytes()==content and APP_VERSION=='1.3.0' and TARGET_SCHEMA_VERSION==15
+assert source.read_bytes()==content and APP_VERSION=='1.4.0' and TARGET_SCHEMA_VERSION==16
 with database_session(root) as db:
     assert capture(db)==config
     rows=h.effective(db,person,ids[0])[1]
@@ -51,6 +51,16 @@ saved=backup(root,uuid4().hex)
 assert saved['schema_version']==15
 restore(root,saved['id'],uuid4().hex,confirm=True)
 inspect_storage(root)
+migrate_storage(root,16)
+assert inspect_storage(root)['schema_version']==16 and source.read_bytes()==content
+with database_session(root) as db:
+    rows=h.effective(db,person,ids[0])[1]
+    assert [s['actual_duration_seconds'] for s in rows[1]['sets']]==[60,60]
+    assert [s['actual_reps'] for s in rows[0]['sets']]==[12]*3
+assert list((root/'archives').glob('migration-16-*.json'))
+saved=backup(root,uuid4().hex)
+assert saved['schema_version']==16
+restore(root,saved['id'],uuid4().hex,confirm=True)
 app=create_app(dict(TESTING=True,WORKOUT_DATA_ROOT=root))
 with patch('workout_tracker.normalized_history.derive',side_effect=AssertionError('Request reconversion')):
     assert app.test_client().get(f'/people/{person}/history').status_code==200

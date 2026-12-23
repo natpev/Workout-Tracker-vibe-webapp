@@ -15,7 +15,7 @@ from io import BytesIO
 from unittest.mock import patch
 from urllib.error import HTTPError
 from workout_tracker import APP_VERSION,TARGET_SCHEMA_VERSION,garmin as g
-assert APP_VERSION=='1.3.0' and TARGET_SCHEMA_VERSION==15
+assert APP_VERSION=='1.4.0' and TARGET_SCHEMA_VERSION==16
 payload=base64.urlsafe_b64encode(json.dumps({'exp':int(time.time()+43200)}).encode()).decode().rstrip('=')
 jwt='synthetic.'+payload+'.signature'
 def opened(req,timeout):

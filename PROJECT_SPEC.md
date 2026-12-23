@@ -6,7 +6,7 @@ This application was built with a healthy dose of AI, questionable amounts of co
 
 ## Product and release
 
-Version 1.3.0 / schema 15 is a private home-server Flask/SQLite application for
+Version 1.4.0 / schema 16 is a private home-server Flask/SQLite application for
 multiple household people. It is passwordless trusted-LAN software, not public
 hosting or a security boundary between household members. Ordinary workouts/history
 work offline; optional Garmin and application updates need internet. Docker Compose
@@ -100,7 +100,7 @@ Show Last session: Completed/Partially completed/Skipped separately from Last
 performed measurements, actual reps/durations, date and increase recommendation.
 Search across routines and repeated skips by person/permanent exercise ID and
 compatible capabilities/Weight Basis using effective corrections. Skips never erase
-the last performed recommendation; schema-15 legacy actuals use the approved persisted interpretation. Never prefill actuals. Increases remain manual, not automatic targets.
+the last performed recommendation; converted results use the approved native values. Never prefill actuals. Increases remain manual, not automatic targets.
 
 ## History and progress
 
@@ -109,8 +109,8 @@ exercise filters preserve person ownership. Snapshotted identity/name/order/targ
 capabilities/basis never change when routines change. Historical entry is independent
 of active drafts, idempotent and atomic; optional unknown time stays NULL.
 Corrections require explicit confirmation and append auditable before/after values
-with stale-revision rejection. Original completed rows/set rows remain immutable.
-All readers use the same validated effective correction/conversion layer.
+with stale-revision rejection. Captured prescriptions stay immutable. A guarded correction updates current
+results and appends the complete revision in one transaction.
 
 Normal timestamps are local 24-hour HH:mm without visible IANA names. Retain stored
 zones, precision and DST validation/diagnostics. History filters stack on phones.
@@ -120,11 +120,11 @@ and preserves URL selection. Old day-range links remain usable as Custom.
 Weight and duration axes preserve incompatible basis meanings and IDs. Repetition
 graphs are removed in v1.3.0. Combined capabilities show adjacent charts with
 local tooltips and accessible data. Preserve zero; do not plot SQL NULL skips.
-Original legacy durations stay separate and take precedence on the duration chart.
-Schema-15 prescribed set durations remain available in history.
+Plot the longest completed duration for each occurrence. Converted recorded
+durations apply to each performed set.
 
 Progress CSV stays a wide selected-exercise/date-range sheet, one completed workout
-per row, oldest first, stable tie ordering. Legacy formats remain compatible. New
+per row, oldest first, stable tie ordering. All
 records expose exercise weight once, ordered set actuals/statuses and historical
 targets. Skip/absent actuals blank, zero preserved; semicolon per-set lists and
 m:ss durations. CSV quoting/formula protection apply to all user text.
@@ -134,7 +134,7 @@ m:ss durations. CSV quoting/formula protection apply to all user text.
 One exact shared lifting engine: weighted reps sum completed actual repetitions ×
 exercise weight × basis multiplier. Weight-only/weighted duration without reps
 count one lift per completed set, never elapsed seconds. Without weight/skipped
-sets contribute zero. Schema-15 legacy prescriptions supply approved per-set results
+sets contribute zero. Older prescriptions supply approved per-set results
 only when actual reps never existed. Provenance stays internal. Old conversions/corrections apply once.
 Pounds primary, tons alongside with maximum one decimal across all scales; short
 ton=2000lb, scaling thresholds chosen from unrounded values.
@@ -182,10 +182,11 @@ six hours, opt-in/configurable 1–168, last 30 local days. Existing scheduler s
 network-none unless .env explicitly opts into bridge; manual sync uses web network.
 Local history works during outages. Private-file recovery needs whole-tree backup.
 
-At workout start check local body-weight records for today. If present proceed;
-otherwise optional weigh-in with real cached Garmin status. Blank/Skip creates no
-record and durable session acknowledgment prevents repeated prompts. Never contact
-Garmin synchronously to start a workout or create duplicate workout sessions.
+Every new workout enters directly. If there is no reading for the selected person
+today, a connected account may sync asynchronously after draft commit. Check
+the last attempt across all triggers, including failures. Require 12 hours,
+respect claims and retry restrictions, and display the latest workout-day
+reading or None separately from lifting totals.
 
 ## Ego Lifts
 
@@ -266,13 +267,12 @@ diff. Direct verified merge/push/remote verification/merged-branch cleanup is
 explicitly authorized; no PR API, force push, protection bypass, deployment or
 unrelated identity investigation. Preserve beginner-friendly source comments.
 
-## Historical unification in 1.3.0
+## Native workouts in 1.4.0
 
-See [schema 15](docs/SCHEMA_15.md) for the approved assumptions, persistent derived
-results, provenance and candidate verification. Original sources and audit rows
-remain immutable. Progress shows compatible weight and duration axes, with one
-longest duration per completed occurrence. Repetition graphs are removed. Actual
-reps remain in history, corrections, exports and concise Latest summaries.
+See [schema 16](docs/SCHEMA_16.md) for the approved conversion, retained audit
+evidence, case verification and recovery. Historical entry and live entry share
+workout_sessions, workout_entries and workout_sets. Progress has weight and
+duration axes only. Reps remain available elsewhere.
 
 The workout-focus helper must distinguish an active draft from a successfully
 served completed/discarded workout. A stale tab marker must not redirect away
@@ -281,3 +281,17 @@ from the dashboard after another tab completes or discards that workout.
 Autosave initialization must also detect measurements edited before its deferred
 script attached input listeners. Preserve raw text, focus and zero values; apply
 the existing server validation. Unchanged forms must not send extra autosaves.
+
+## PERMANENT database change policy
+
+1. Inspect existing records on an authorized disposable copy before designing changes.
+2. Identify every affected format and conversion case.
+3. Present each case individually to the project owner.
+4. Obtain explicit approval for each case before creating an implementation prompt.
+5. Convert affected records to the approved canonical model on a distinct candidate.
+6. Preserve meaningful originals and audit evidence.
+7. Verify the entire candidate, including data values and ownership.
+8. Refuse activation if any required verification fails.
+9. Retire obsolete active structures and runtime compatibility paths after verified conversion.
+
+Never use permanent runtime compatibility layers to avoid an approved migration.

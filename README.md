@@ -15,18 +15,17 @@ This application was built with a healthy dose of AI, questionable amounts of co
 [Updating the application](#updating-the-application). Never initialize an existing
 database again, delete its storage, or overwrite its configuration to update it.
 
-Current application: **1.3.0**. Database schema: **15**.
+Current application: **1.4.0**. Database schema: **16**.
 Existing installations require an explicitly confirmed migration to a separate
-schema-15 candidate. The original database and all configured exercise settings
+schema-16 candidate. The original database and all configured exercise settings
 are preserved. Never initialize an existing installation.
 
-This release brings older workouts into the per-set history and correction
-interface. For older performed exercises, the user has approved using prescribed
-sets, repetitions and durations where individual results were never recorded.
-Actual results, including zero repetitions and original exercise-level durations,
-take precedence. The database records how each result was derived internally.
-Original snapshots and corrections remain accessible. See
-[historical conversion and recovery](docs/SCHEMA_15.md).
+The upgrade puts earlier results in the same sets you use today. Recorded reps,
+including zero, stay as entered. For previously performed exercises without
+recorded reps, each set uses its original target. Each performed timed set
+receives the earlier recorded exercise duration. Skips stay blank. Old
+prescriptions, measurements and correction evidence remain protected.
+See [historical conversion and recovery](docs/SCHEMA_16.md).
 
 Older unclassified installations must first complete the
 [Weight Basis prerequisite](docs/UPGRADING.md#older-unclassified-installations).
@@ -178,15 +177,15 @@ docker run --rm --network=none --read-only --tmpfs /tmp \
 
 docker compose --env-file ../.env run --rm --no-deps web \
   python -m workout_tracker migrate-storage --data-root /var/lib/workout-tracker \
-  --confirm-upgrade --target-version 15
+  --confirm-upgrade --target-version 16
 
 docker compose --env-file ../.env run --rm --no-deps web \
   python -m workout_tracker check-storage --data-root /var/lib/workout-tracker
 ```
 
 Initialization starts with the foundation schema. The second command creates
-and verifies a separate schema-15 database, preserving the original. The final
-command should report **Storage verified; schema version 15.** Stop at any error;
+and verifies a separate schema-16 database, preserving the original. The final
+command should report **Storage verified; schema version 16.** Stop at any error;
 never delete storage or initialize again to make an error disappear.
 
 ### 6. Start Workout Tracker
@@ -204,7 +203,7 @@ Verify the actual application inside the container:
 
 ```sh
 docker compose --env-file ../.env exec -T web python -c \
-  'import json,urllib.request; r=json.load(urllib.request.urlopen("http://127.0.0.1:8000/health/ready",timeout=10)); print(r); assert r==dict(status="ready",app_version="1.3.0",schema_version=15)'
+  'import json,urllib.request; r=json.load(urllib.request.urlopen("http://127.0.0.1:8000/health/ready",timeout=10)); print(r); assert r==dict(status="ready",app_version="1.4.0",schema_version=16)'
 ```
 
 If startup is still in progress, retry after a few seconds. Both containers use
@@ -217,7 +216,7 @@ stopped until you run `up -d` again. Reboot behavior on your server needs checki
 In a browser on the same trusted home network, open **http://192.168.1.100:8000**,
 substituting your server address. Do not use `localhost` on your phone: that means
 the phone itself. The People screen should appear. Settings/About and the footer
-should report **1.3.0 / database 15**. Check all three themes in Settings.
+should report **1.4.0 / database 16**. Check all three themes in Settings.
 
 Your router, server and any VM firewall must allow TCP 8000 from trusted LAN
 devices only. Docker publishing can bypass ordinary UFW rules; use Docker-aware
@@ -253,10 +252,12 @@ never over real workouts just to test it.
 
 ## Using Workout Tracker
 
-Choose a person, choose a routine, and press **Start workout**. If there is no
-body-weight measurement for today, an optional weigh-in screen appears. Continue
-with a weight or Skip; skipping saves no body-weight record and does not ask again
-for that workout. Garmin availability never blocks starting a workout.
+Choose a person, choose a routine, and press **Start workout**. You can begin
+right away. If today’s body weight is missing, a connected Garmin account may
+sync in the background. Any sync attempt in the last 12 hours, even a failed
+one, prevents another workout-start attempt. Normal retry limits still apply.
+The completed summary shows the latest body weight for that workout day
+separately from weight lifted. **None** means there was no reading that day.
 
 Record one exercise per screen. There is **one weight for the whole exercise**.
 Each set has its own repetitions and duration when enabled. Targets are references,
@@ -358,8 +359,7 @@ selected date range across pages.
 History uses the date the workout occurred, newest first. Date/routine/exercise
 filters are person-specific. Enter older workouts using **Enter historical
 workout**; this does not interfere with an active draft. Unknown historical time
-remains unknown. Corrections require confirmation and append an audit; original
-records/configuration snapshots remain unchanged.
+remains unknown. Corrections require confirmation and append an audit; earlier results remain auditable and prescriptions are frozen.
 
 Progress offers **3, 6, 12, 24 Months, All Time, Custom Range**, defaulting to
 three calendar months in the configured time zone. Selections survive refresh and
@@ -372,12 +372,9 @@ measurements, and Escape to close a tooltip. Repetition graphs are removed, whil
 CSV, corrections and previous-performance summaries. Correction details show the changes saved in the audit.
 **Not recorded** means the workout has no saved Increase Next Time choice.
 
-Old workouts retain their original representation. A historical exercise-level
-duration is retained separately and never divided across sets. Original unknown status remains preserved, while the normalized representation
-uses the approved completion rules.
-Legacy actual reps remain actual, including zero. Under the approved conversion,
-performed legacy sets without recorded reps use their captured target reps.
-A completely unrecorded exercise stays unrecorded.
+Earlier workouts use the same set rows as new workouts. An old two-set plank
+recorded at one minute now shows two one-minute sets. Its original target
+remains available. Corrections update current results and preserve each revision.
 
 ## Training consistency and estimated weight lifted
 
@@ -446,8 +443,7 @@ no per-person security boundary against LAN users. See [Garmin details](docs/GAR
 ## CSV exports and workout reports
 
 **Progress CSV** remains a wide paper-log-style sheet: Date, Time, Routine,
-Workout ID, then selected exercises across columns. Existing legacy weight/time
-formats remain compatible. New capability-based exercises include exercise-level
+Workout ID, then selected exercises across columns. All exercises include exercise-level
 weight where enabled, per-set actual reps/durations, historical targets and set
 statuses. Per-set lists use semicolons in set order. Skipped actuals are blank,
 zero stays 0, absent exercises stay blank. Durations use total minutes:seconds.
@@ -456,10 +452,8 @@ zero stays 0, absent exercises stay blank. Durations use total minutes:seconds.
 a selected date range. Reports include lifting estimates, set results, training
 frequency, compatible records, weight progress and the preceding equal-length
 period comparison. For dates too early to have a full preceding period the PDF
-shows **Unavailable**. Historical assumptions/unknown set detail are labeled.
-Detailed CSV is a separate stable format, one new set per row, with workout and
-exercise IDs, status, actual values, targets and origin labels. Legacy durations
-remain exercise-level. Both exports use effective corrections, person isolation,
+shows **Unavailable**. Detailed CSV includes one row per set with workout and
+exercise IDs, status, actual values and targets. Both exports use effective corrections, person isolation,
 UTF-8 quoting and spreadsheet-formula protection. Generated reports are not stored.
 
 ## Backups, database downloads and restoring data
@@ -500,8 +494,8 @@ verified backup and protect the complete storage tree before updating.
 Open **Settings → Application Updates → Check for Updates**. Read the release
 notes, confirm installation and any required schema migration, then Install.
 The independent status tab stays available while the app restarts. After success,
-verify Settings/footer and `/health/ready`: **1.3.0 / schema 15 / ready**. Make a new
-verified backup. Existing schema-12/13 installations require candidate migration to 15.
+verify Settings/footer and `/health/ready`: **1.4.0 / schema 16 / ready**. Make a new
+verified backup. Earlier installations require explicit migration confirmation.
 
 Your already upgraded Phase 12 independent updater supports this release; a new
 updater script is not required. Changing Flask containers alone never upgrades
@@ -608,13 +602,11 @@ Before every release, review README features, commands, configuration, versions,
 links and upgrade instructions. Keep this beginner-first opening and disclosure.
 Accurate plain-English versioned release notes are mandatory for every release.
 
-### Progress and compact workout entry in 1.3.0
+### Progress and compact workout entry in 1.4.0
 
-Compatible older and newer weight results share one chart. Whitespace and
-capitalization differences in the weight-meaning label do not split it.
-Permanent exercise IDs, Weight Basis, units and genuinely different meanings
-remain separate. Duration charts show the longest completed modern set, or the
-genuine recorded exercise-level duration for an older workout. Individual sets
+Compatible weight results share one chart. Permanent exercise IDs, Weight Basis
+and units determine compatibility. Duration charts show the longest completed
+set for each exercise occurrence. All individual sets
 remain in history. Repeated occurrences of an exercise have distinct points and
 workout context in their tooltips.
 

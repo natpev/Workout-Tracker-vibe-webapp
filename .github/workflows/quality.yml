@@ -94,5 +94,6 @@ jobs:
               tests/test_container.py::test_container_replacement_and_schema_refusal \
               tests/test_container.py::test_compose_configuration_is_loopback_and_external \
               tests/test_release110_docker.py tests/test_release130_docker.py tests/test_garmin_http_docker.py \
-              'tests/test_phase8_docker.py::test_actual_v4_host_service_and_docker_migration[15-code-only]'
+              'tests/test_phase8_docker.py::test_actual_v4_host_service_and_docker_migration[15-None]' \
+              'tests/test_phase8_docker.py::test_actual_v4_host_service_and_docker_migration[16-code-only]'
           fi

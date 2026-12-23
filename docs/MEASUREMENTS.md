@@ -6,11 +6,11 @@ This application was built with a healthy dose of AI, questionable amounts of co
 
 ## Current model
 
-Schema 13 represents enabled measurements with bits: Weight=1, Repetitions=2,
-Duration=4, nonempty mask 1–7. Current writes use measurement_type=flex and one
+Schema 16 represents enabled measurements with bits: Weight=1, Repetitions=2,
+Duration=4, nonempty mask 1–7. Current writes use one
 shared validation path. Targets live in existing snapshot columns. Exercise-level
 weight remains integer tenths lb; repetitions and positive duration seconds live
-in ordered workout_sets/historical_sets rows with explicit status.
+in ordered workout_sets rows with explicit status.
 
 Live drafts retain incomplete and partially entered measurements. The form infers
 Completed only from all enabled values and shows no status dropdown. Untouched
@@ -27,10 +27,7 @@ A validation error for superseded text is discarded, but a conflicting revision
 still stops saving until reload. A rejected Next does not turn later typing into
 an advance through the workout.
 
-Focused inputs keep their text, selection and cursor. For a legacy duration, both
-fields stay unchanged until you leave the pair. This prevents storing an extra
-minute when a partially normalized value is submitted again. For example, 90
-seconds becomes 1 minute and 30 seconds after validation and blur. Per-set
+Focused inputs keep their text, selection and cursor. Per-set
 durations display normalized values on reload or return to the exercise. Inline
 errors identify the set and link to each affected input. Keyboard focus stays
 where you are editing. Wait for **Saved** before leaving.
@@ -47,31 +44,11 @@ match the new live-entry behavior.
 Previous performance uses compatible corrected person/exercise history across
 routines. Last session status is separate from the last genuine performance; any
 number of skipped sessions cannot erase the latter's increase recommendation.
-On schemas through 14, missing legacy results remain unknown. Schema 15 exposes
-the approved persistent representation described in SCHEMA_15.md.
-
-Corrections append sets in before/after JSON, validated against immutable captured
-capabilities/targets. They never update original set tables. Effective readers
-(history, charts, previous performance, both CSVs, reports and lifting totals)
-share the validated correction layer and old basis overlay.
-
-## Legacy preservation
-
-Old measurement_type weight/time/weight_duration snapshots retain capabilities=NULL.
-No legacy set rows are generated. Current definitions/routines receive mapping
-3/4/5 without changing any old fields. Starting a new session captures flex and
-creates incomplete sets; already-started old drafts retain their old UI/parser.
-
-Legacy weights, duration, actual_reps_json, historical preparations and correction
-payloads remain byte/value-equivalent. Unknown set duration/status is not estimated
-into actual rows. Old actual reps remain actual; absent reps use original targets
-only in labeled lifting estimates. One old duration remains an exercise-level value.
-
-Original and corrected values are immutable/auditable. Frozen basis_transitions,
-basis_assignments and their hashes are required to verify original conversion
-chains. Classification overlay and already-converted correction values are applied
-once. Never infer basis from names or reintroduce transition writers. Assigned
-basis remains permanent even when Weight is disabled.
+Corrections update native measurements and append before/after revisions under
+the same lock. The original measurement state is preserved by the first audit.
+Ordinary readers use the current results without replaying an audit or applying
+an earlier basis conversion. See [schema 16](SCHEMA_16.md) for the approved
+migration, internal provenance, recovered timestamps and verification rules.
 
 ## Exact lifting and export semantics
 
@@ -83,8 +60,7 @@ zero but never changes stored NULL. Legacy estimates keep their original convent
 Progress CSV remains wide and includes ordered semicolon-separated new set actuals
 and statuses alongside historical targets. Detailed report CSV is one new set per
 row with stable identity/status/source columns; exercise weight is context repeated
-in that column, not independently recorded per-set weights. Legacy unknown data is
-labeled and durations stay in legacy_exercise_duration_seconds. UTF-8 BOM, standard
+in that column, not independently recorded per-set weights. Time is stored per set. UTF-8 BOM, standard
 quoting, formula protection, m:ss durations and exact decimal weights apply.
 
 ## Ego Lifts
@@ -107,24 +83,16 @@ Clearing a time in a correction leaves it unknown. The filter choices come
 from retained snapshots, even after a routine is deleted.
 
 For previous performance the same query selects only workouts containing the
-requested exercise ID. The normal correction and basis readers validate each
-candidate until a compatible performed result is found. This keeps the latest
+requested exercise ID. The native reader checks each candidate until a compatible performed result is found. This keeps the latest
 skip separate from the last genuine performance. A missing recommendation
 appears as **Not recorded**. History details show which values changed in each
 correction, including individual sets where the audit contains that information.
 
-Some older weighted sessions stored actual reps in an ordered list. Progress now
-uses those values on the corresponding Weight + Repetitions axis, including zero.
-It still separates exercise IDs, units, meanings and bases. An absent list produces
-no points. On identical chart points, tap again or use the arrow keys to cycle
-through the measurements. Tab reaches each point and Escape closes the tooltip.
+## Chart and workout presentation
 
-## Version 1.3 presentation
-
-Progress has weight and duration axes only. Axis compatibility uses permanent
-exercise ID, unit, Weight Basis and a whitespace/case-normalized meaning.
-Duration uses the longest completed set per occurrence, with the genuine legacy
-overall duration preferred until a deliberate duration correction replaces that
-interpretation. Set numbers are displayed only when known. Repetitions remain
-available in all non-chart measurement interfaces. Shared inputs use Set N reps
-labels while preserving accessible set groups, linked errors and autosave.
+Progress has weight and duration axes only. Match permanent exercise ID,
+units and applicable Weight Basis. Each duration point uses the longest
+completed set for the occurrence. Tab reaches overlapping points, arrow keys
+and repeated taps cycle through them and Escape closes the tooltip.
+Reps remain in history, reports, correction forms, exports and Latest summaries.
+Set N reps labels retain accessible error links, set groups and autosave.

@@ -1,0 +1,10 @@
+{
+  "version": "1.4.0",
+  "notes": [
+    "Use the same set-by-set results for earlier workouts, manually entered workouts and new sessions.",
+    "Keep recorded repetitions, including zero. Earlier performed sets without recorded repetitions use their original targets. A recorded exercise duration now applies to each performed set.",
+    "Keep corrections and earlier weight adjustments linked to the workout. A verified backup and a separate copy protect your original database during the upgrade.",
+    "Start a workout without a weigh-in prompt. When today's weight is missing, a connected Garmin account can sync in the background if no sync was attempted in the past 12 hours.",
+    "See the latest body weight for the workout day separately from the weight lifted, or None if there was no reading."
+  ]
+}

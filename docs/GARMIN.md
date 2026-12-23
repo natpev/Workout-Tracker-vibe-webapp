@@ -175,3 +175,14 @@ Garmin synchronization is configured. Do not expose application ports publicly.
 
 All automated Garmin tests use mocked official-contract responses and synthetic
 keys. No real Garmin account or credentials are used during development/testing.
+
+## Starting a new workout in 1.4.0
+
+The web worker skips the old prompt and commits the draft first. For missing
+local-day weight a short-lived background worker checks the storage generation,
+connection, today's readings, most recent attempt across all sync triggers,
+shared claim and retry limits under the storage lock. A failed attempt also
+starts the 12-hour gate. Manual and scheduled actions retain their normal rules.
+Network work runs outside the lock. An interrupted worker can miss this optional
+refresh. Manual sync remains available. The summary reads the person's current
+latest measurement on the workout date in its captured zone, or displays None.

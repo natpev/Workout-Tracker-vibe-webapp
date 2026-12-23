@@ -15,10 +15,10 @@ from werkzeug.exceptions import SecurityError
 
 from .storage import StorageError, inspect_storage, load_signing_key, request_schema
 
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.4.0"
 # Release metadata describes the desired full-feature schema, not a request to
 # upgrade storage. Updaters can read it without constructing an app or opening SQL.
-TARGET_SCHEMA_VERSION = 15
+TARGET_SCHEMA_VERSION = 16
 
 
 def create_app(test_config=None):
