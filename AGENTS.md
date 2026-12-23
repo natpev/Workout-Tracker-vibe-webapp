@@ -119,6 +119,34 @@ Only merge when blocking tests pass. Push feature branch, fast-forward main wher
 possible, push/fetch and verify remote ancestry/SHA, then delete only the fully
 merged feature branch. No PR or PR API request is permitted in this task.
 
+## PERMANENT — interruption-safe implementation and resumption
+
+Assume substantial development tasks may span multiple usage allowance cycles,
+context resets or Codex sessions. Do not rush changes or lower verification
+standards merely to try to finish within one usage cycle.
+
+- For substantial tasks, maintain a temporary progress document on the existing
+  feature branch from the start. Cover the approved scope and status of each
+  requirement, important implementation decisions, completed tests and actual
+  results, outstanding tests, known issues, remaining work and the next concrete
+  step. Record enough repository and migration state to resume safely.
+- Update the progress document at logical checkpoints throughout development,
+  not only when nearing a usage limit. Make small, coherent checkpoint commits
+  of the work and updated progress document. Push the feature branch at safe
+  checkpoints so progress can survive a workspace reset. Do not commit personal
+  data, database backups, credentials, secrets or unrelated workspace changes.
+- After interruption, resume on the existing feature branch. Read AGENTS.md,
+  the approved scope and the progress document; inspect Git status, commits,
+  diffs and remote state; verify prior results as necessary before continuing.
+  Preserve unfinished work and do not start a duplicate implementation.
+- Never treat an interrupted task, checkpoint commit or passing subset of tests
+  as a completed release. Do not merge to main, activate a database migration or
+  deploy prematurely. Keep all existing approval, verification and release
+  safeguards; resume outstanding tests and resolve release-blocking defects.
+- Before the final release, transfer durable decisions and required verification
+  evidence into maintained documentation and the release report, remove the
+  temporary progress document, and verify the final diff and release normally.
+
 ## PERMANENT mandatory checks — every future release
 
 Before merging any major, minor or patch release, bug fix, UI, database or deployment
