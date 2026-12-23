@@ -52,6 +52,9 @@ def page_context(person_id, session_id, message=None):
             completed = all_completed(db, person_id)
             parent, rows = find_completed(completed, session_id)
             statistics = summary(completed, session_id)
+            if version >= 13:
+                from .body_weight import workout_weight
+                statistics["body_weight"] = workout_weight(db, person_id, parent)
         elif parent['status'] == 'completed' and version >= 4:
             from .history import effective
             parent, rows = effective(db, person_id, session_id)
@@ -89,6 +92,17 @@ def start(person_id, routine_id):
     """Create a blank snapshot or offer resume/discard of the already active draft."""
     with connection(write=True) as db:
         identity, created = workouts.start(db, person_id, routine_id, current_app.config['WORKOUT_TIMEZONE'])
+        sync = created and db.execute('PRAGMA user_version').fetchone()[0] >= 13
+        if sync:
+            from .storage import dataset_generation, storage_root
+            from .body_weight import today_exists
+            root = storage_root(current_app.config['WORKOUT_DATA_ROOT'])
+            zone = current_app.config['WORKOUT_TIMEZONE']
+            generation = dataset_generation(root)
+            sync = not today_exists(db, person_id, zone)
+    if sync:
+        from .garmin import start_background
+        start_background(root, person_id, zone, generation)
     endpoint = 'workout.show' if created else 'workout.resume'
     return redirect(url_for(endpoint, person_id=person_id, session_id=identity), code=303)
 
@@ -106,13 +120,6 @@ def resume(person_id, session_id):
 def show(person_id, session_id):
     """Render one exercise, or an immutable completion/discard confirmation."""
     context = page_context(person_id, session_id)
-    if context['workout']['status']=='draft':
-        with connection() as db:
-            if db.execute('PRAGMA user_version').fetchone()[0]>=13:
-                from .body_weight import today_exists
-                acknowledged=db.execute('SELECT 1 FROM workout_weighin_prompts WHERE session_id=?',(session_id,)).fetchone()
-                if not acknowledged and not today_exists(db,person_id,current_app.config['WORKOUT_TIMEZONE']):
-                    return redirect(url_for('workout.weigh_in',person_id=person_id,session_id=session_id),code=303)
     template = 'workout.html' if context['workout']['status'] == 'draft' else 'workout_done.html'
     return render_template(template, **context)
 
@@ -174,31 +181,3 @@ def exit_workout(person_id,session_id):
     with connection(write=True) as db:
         workouts.update(db,person_id,session_id,request.form)
     return redirect(url_for('manage.dashboard',person_id=person_id,exited=session_id),code=303)
-
-
-@bp.route('/people/<person_id>/workouts/<session_id>/weigh-in',methods=['GET','POST'])
-def weigh_in(person_id,session_id):
-    """One optional local weigh-in per draft; retries never duplicate sessions/readings."""
-    from . import body_weight as body,garmin
-    zone=current_app.config['WORKOUT_TIMEZONE'];error=None
-    local=workouts.now().astimezone(ZoneInfo(zone))
-    with connection(write=request.method=='POST') as db:
-        parent=workouts.session(db,person_id,session_id);person=catalog.person(db,person_id)
-        if db.execute('PRAGMA user_version').fetchone()[0]<13 or parent['status']!='draft':
-            return redirect(url_for('workout.show',person_id=person_id,session_id=session_id),code=303)
-        acknowledged=db.execute('SELECT 1 FROM workout_weighin_prompts WHERE session_id=?',(session_id,)).fetchone()
-        if acknowledged or body.today_exists(db,person_id,zone):
-            return redirect(url_for('workout.show',person_id=person_id,session_id=session_id),code=303)
-        if request.method=='POST':
-            action=request.form.get('action')
-            if action not in ('continue','skip'):raise catalog.ValidationError('Choose Continue or Skip.')
-            try:
-                if action=='continue' and request.form.get('weight','').strip():
-                    body.manual(db,person_id,dict(weight=request.form['weight'],date=local.date().isoformat(),time=local.strftime('%H:%M'),fold=str(local.fold)),zone)
-                db.execute('INSERT INTO workout_weighin_prompts VALUES (?,?)',(session_id,workouts.now().isoformat()))
-            except catalog.ValidationError as exc:error=str(exc)
-    if request.method=='POST' and not error:
-        return redirect(url_for('workout.show',person_id=person_id,session_id=session_id),code=303)
-    try:status=garmin.public(current_app.config['WORKOUT_DATA_ROOT'],person_id)
-    except Exception:status=dict(connected=False,error='Connection status unavailable; you can continue your workout.')
-    return render_template('weigh_in.html',person=person,workout=parent,status=status,error=error,weight=request.form.get('weight','')),400 if error else 200

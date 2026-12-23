@@ -77,6 +77,9 @@ def detail(person_id,workout_id):
             completed = h.all_completed(db, person_id)
             parent, rows = h.find_completed(completed, workout_id)
             statistics = summary(completed, workout_id)
+            if db.execute('PRAGMA user_version').fetchone()[0] >= 13:
+                from .body_weight import workout_weight
+                statistics["body_weight"] = workout_weight(db, person_id, parent)
         else:
             parent, rows = h.effective(db, person_id, workout_id)
         original_parent, original_rows = h.original(db, person_id, workout_id)

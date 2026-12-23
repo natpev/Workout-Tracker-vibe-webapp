@@ -261,6 +261,13 @@ def display(value):
     return f"{value // 1000}.{value % 1000:03d}".rstrip("0").rstrip(".")
 
 
+def workout_weight(db, person, workout):
+    """Use the latest reading on the effective local day, including later corrections."""
+    day = workout["workout_date"]
+    rows = records(db, person, workout["timezone"], {"from": day, "to": day})
+    return rows[0]["weight"] + " lb" if rows else "None"
+
+
 def today_exists(db, person, zone):
     """Local data only: Garmin availability can never block the workout-start check."""
     day = w.now().astimezone(ZoneInfo(zone)).date().isoformat()

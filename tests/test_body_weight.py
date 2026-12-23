@@ -49,8 +49,8 @@ def test_invalid_body_weight_never_becomes_zero(bad):
         b.amount(bad)
 
 
-def test_workout_weighin_prompt_skip_resume_and_retry(unified_root):
-    """No remote calls; one draft survives prompt refresh/skip/retry without body rows."""
+def test_workout_direct_resume_and_retry(unified_root):
+    """No remote calls; one draft survives refresh/retry without body rows."""
     from workout_tracker import create_app, workouts as w
     from test_phase8_deletion import token
 
@@ -75,12 +75,8 @@ def test_workout_weighin_prompt_skip_resume_and_retry(unified_root):
     ).test_client()
     path = f"/people/{person}/workouts/{session}"
     response = client.get(path, follow_redirects=True)
-    assert b"Today\xe2\x80\x99s Body Weight" in response.data
-    response = client.post(
-        path + "/weigh-in",
-        data=dict(csrf_token=token(response), action="skip"),
-        follow_redirects=True,
-    )
+    assert response.status_code == 200 and not response.history
+    assert client.post(path + "/weigh-in", data=dict(csrf_token=token(response))).status_code == 404
     assert response.status_code == 200 and b"workout-form" in response.data
     assert client.get(path).status_code == 200
     with database_session(unified_root) as db:
@@ -88,7 +84,7 @@ def test_workout_weighin_prompt_skip_resume_and_retry(unified_root):
         assert db.execute("SELECT count(*) FROM workout_sessions").fetchone()[0] == 1
         assert (
             db.execute("SELECT count(*) FROM workout_weighin_prompts").fetchone()[0]
-            == 1
+            == 0
         )
 
 

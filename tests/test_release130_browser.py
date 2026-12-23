@@ -87,8 +87,7 @@ def test_normalized_progress_and_compact_workout(tmp_path, width, theme):
                 "Monday-based calendar weeks." not in page.locator("main").inner_text()
             )
             page.get_by_role("button", name="Start workout", exact=False).first.click()
-            if "/weigh-in" in page.url:
-                page.get_by_role("button", name="Skip", exact=True).click()
+            assert "/weigh-in" not in page.url
             pw.expect(page.locator("#workout-form")).to_be_visible()
             pw.expect(page.locator(".last-performed")).to_contain_text(
                 "Latest: 40 lbs - Reps: 12-12-12"

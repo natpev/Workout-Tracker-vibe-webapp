@@ -88,8 +88,8 @@ def test_seven_combinations_autosave_skip_resume_and_complete(
         page.get_by_role("heading", name="Training Consistency", exact=True)
     ).to_be_visible()
     page.get_by_role("button", name="Start workout", exact=False).click()
-    expect(page.get_by_role("heading", name="Today’s Body Weight")).to_be_visible()
-    page.get_by_role("button", name="Skip", exact=True).click()
+    expect(page.get_by_role("heading", name="Today’s Body Weight")).to_have_count(0)
+    assert "/weigh-in" not in page.url
     for caps in range(1, 8):
         expect(
             page.get_by_role("heading", name=f"Exercise {caps}", exact=True)

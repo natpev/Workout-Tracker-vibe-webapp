@@ -60,7 +60,7 @@ def test_legacy_duration_no_cursor_jump_or_double_count(release_page):
     page.set_viewport_size(dict(width=390, height=844))
     page.goto(f"{base}/people/{row['person_id']}/workouts/{row['id']}/resume")
     page.get_by_role("link", name="Resume workout").click()
-    page.get_by_role("button", name="Skip", exact=True).click()
+    assert "/weigh-in" not in page.url
     minutes = page.locator("[name=minutes]")
     seconds = page.locator("[name=seconds]")
     expect(seconds).to_have_attribute("inputmode", "numeric")
@@ -122,7 +122,7 @@ def test_new_draft_combined_fields_and_validation_recovery(release_page):
         session, _ = workouts.start(db, data["person"], data["routine"], "UTC")
     url = f"{base}/people/{data['person']}/workouts/{session}"
     page.goto(url)
-    page.get_by_role("button", name="Skip", exact=True).click()
+    assert "/weigh-in" not in page.url
     page.goto(url + "?position=5")
     reps = page.locator("#reps_1")
     seconds = page.locator("#seconds_1")

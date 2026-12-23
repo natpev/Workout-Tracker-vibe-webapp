@@ -104,7 +104,7 @@ def test_automatic_sets_done_resume_inline_errors_and_finish(
     page.select_option("#theme", theme)
     page.goto(base + f'/people/{x["person"]}')
     page.get_by_role("button", name="Start workout", exact=False).click()
-    page.get_by_role("button", name="Skip", exact=True).click()
+    assert "/weigh-in" not in page.url
     expect(page.locator("select[data-set-status]")).to_have_count(0)
     assert (
         "One weight applies to every completed set. Zero is valid. Skip sets explicitly."
@@ -169,7 +169,6 @@ def test_early_per_set_input_survives_delayed_autosave_initialization(release_pa
     page, base, x = release_page
     with database_session(x['root'], write=True) as db:
         identity, _ = w.start(db, x['person'], x['routine'], 'UTC')
-        db.execute('INSERT INTO workout_weighin_prompts VALUES (?,?)', (identity, w.now().isoformat()))
     held = []
     page.route('**/static/workout.js', lambda route: held.append(route))
     page.goto(base + f"/people/{x['person']}/workouts/{identity}?position={position}", wait_until='commit')

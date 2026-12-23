@@ -105,3 +105,14 @@ Baseline v1.3.0 backend on the fetched main source passed all 903 tests in
 203.72 seconds. Used the workflow backend command with the pinned environment.
 Browser and Docker tests have not been run for this checkpoint. No v1.4.0
 test result or production verification is claimed.
+
+Case 21 runtime implemented. Removed prompt and added person/day lookup in
+completed and historical summaries. Web workers launch a daemon thread only
+after committing a new workout missing today's weight. Recheck generation,
+local day, shared claim and 12-hour attempt history inside the exclusive lock.
+Existing sync handles bounded network, retry and cleanup. Credential verification
+no longer counts as sync. Existing private files conservatively retain their
+old last_attempt. The prompt table will retire with schema 16.
+Garmin/body/start tests passed 124 cases after fixing the concurrency test's
+mock return value. Browser, Docker and full regression runs remain outstanding.
+Next implement schema 16 conversion and validation on isolated copies.

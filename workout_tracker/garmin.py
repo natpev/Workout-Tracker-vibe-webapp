@@ -21,6 +21,7 @@ from . import catalog as c, workouts as w, body_weight as b
 from .storage import (
     storage_lock,
     storage_root,
+    dataset_generation,
     database_session,
     _regular_file,
     _sync_directory,
@@ -281,7 +282,7 @@ def connect(value, person, key, zone="Etc/UTC"):
             raise GarminError("A newer Garmin connection change replaced this request.")
         if error:
             del old["connect_intent"]
-            old.update(last_attempt=w.now().isoformat(), error=str(error))
+            old.update(error=str(error))
         else:
             state["people"][person] = dict(
                 key=key.strip(),
@@ -289,7 +290,7 @@ def connect(value, person, key, zone="Etc/UTC"):
                 expires=expires,
                 generation=uuid4().hex,
                 connected=True,
-                last_attempt=w.now().isoformat(),
+                last_attempt=old.get("last_attempt"),
                 last_success=old.get("last_success"),
                 error=None,
                 automatic=old.get("automatic", False),
@@ -490,13 +491,44 @@ def import_weights(db, person, rows):
     return count
 
 
-def sync(value, person, zone, *, scheduled=False):
+def start_background(value, person, zone, generation):
+    """Start only after the new workout commits. A killed worker leaves a bounded lease."""
+    from threading import Thread
+
+    def run():
+        try:
+            sync(value, person, zone, workout_generation=generation)
+        except Exception:
+            # The shared worker records sanitized failures. Never expose credentials
+            # through an unhandled background exception or delay workout entry.
+            return
+
+    try:
+        worker = Thread(target=run, name="workout-garmin", daemon=True)
+        worker.start()
+        return worker
+    except (RuntimeError, OSError):
+        return None
+
+
+def sync(value, person, zone, *, scheduled=False, workout_generation=None):
     """Claim briefly, release lock for HTTPS, then import atomically if still connected."""
-    with database_session(value, minimum_version=13) as db:
+    root = storage_root(value)
+    # Recheck the date, generation and last attempt under the same cross-process
+    # lock that publishes the claim. No network request runs in this transaction.
+    with database_session(root, write=True, minimum_version=13) as db:
         c.person(db, person)
-    with storage_lock(value, exclusive=True) as root:
+        generation = dataset_generation(root)
         state = read(root)
         item = state["people"].get(person, {})
+        if workout_generation is not None:
+            if generation != workout_generation or not item.get("connected"):
+                return 0
+            last = item.get("last_attempt")
+            if last and datetime.fromisoformat(last) > w.now() - timedelta(hours=12):
+                return 0
+            if b.today_exists(db, person, zone):
+                return 0
         if not item.get("connected"):
             raise GarminError("Connect Garmin before synchronizing.")
         if item.get("claim") and datetime.fromisoformat(
@@ -540,7 +572,8 @@ def sync(value, person, zone, *, scheduled=False):
         with database_session(value, write=True, minimum_version=13) as db:
             latest = read(root)["people"].get(person, {})
             if (
-                latest.get("generation") != settings["generation"]
+                dataset_generation(root) != generation
+                or latest.get("generation") != settings["generation"]
                 or latest.get("claim") != claim
             ):
                 raise GarminError(
