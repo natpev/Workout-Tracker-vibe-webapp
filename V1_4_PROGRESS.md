@@ -12,19 +12,14 @@ diff and remote branches. Baseline release-info returned 1.3.0 / 15. Target is 1
 No application code has changed. No migration to 16, activation, release tag, merge
 or deployment has taken place. No prior tags were advertised by origin.
 
-**Stopped at source reconciliation under the owner's inconsistency rule.** Case 6
-lists 224 snapshots for 30 submitted forms plus 14 snapshots for two unused forms.
-Case 11 lists 210 historical entries for the same 30 workouts. In schema 15,
-`history.complete_historical` saves one entry for each snapshot, even for a skip.
-`maintenance.logical_check_connection` requires exact per-form correspondence
-including order and prescription. Permanent exercise deletion projects the form
-and entries together. A gap of 14 submitted snapshots would fail source validation.
-The named December 23 backup is absent from the workspace and chat attachments.
-No personal data was inspected. The numerical discrepancy is in the brief.
-There is no evidence of damage to the owner's database.
+**Owner clarification approved.** Case 6 covers 32 forms with 224 total snapshots.
+The 30 submitted forms have 210 snapshots matching the 210 historical entries
+in case 11. Preserve those relationships once and remove only the two unused
+forms with 14 snapshots. The owner independently verified the backup, including
+per-form counts, integrity and foreign keys. The backup is unavailable here.
+These are reference totals for fixtures only. Validate every source independently.
 
-Next step is to confirm whether 224 counts **all** snapshots (210 submitted
-plus 14 unused). If the approved backup becomes available, only use a disposable
+If the approved backup becomes available, only use a disposable
 copy and verify the complete source first. Run this read-only count query against
 the copy. Keep all personal data, backups and permanent migration reports outside Git.
 
@@ -61,12 +56,12 @@ Ensure standalone migration also has a verified backup and a durable failure rep
 | 3 | No recorded weight means skipped legacy weight sets with NULL actuals | Pending |
 | 4 | Remove discarded sessions and associations only | Pending |
 | 5 | Convert defaults and routine overrides to capabilities with exact semantic comparison | Pending |
-| 6 | Submitted form evidence and verified unused-form deletion | Blocked on submitted snapshot count |
+| 6 | Submitted form evidence and verified unused-form deletion | Approved, pending |
 | 7 | Native correction revisions, effective values and original evidence | Pending |
 | 8 | Materialize effective basis and corrected weights exactly once, retain assignments | Pending |
 | 9 | Drop Weight Meaning columns and active usage including Ego | Pending |
 | 10 | Replace normalized sidecars with native sets | Pending |
-| 11 | Merge manual and live workouts exactly once with verified mappings | Blocked on case 6 |
+| 11 | Merge manual and live workouts exactly once with verified mappings | Approved, pending |
 | 12 | Preserve resumable draft, partial results, NULLs and navigation | Pending |
 | 13 | Retire stored forms and preserve atomic manual entry and retries | Pending |
 | 14 | Repoint registry references and remove registry | Pending |
@@ -104,7 +99,7 @@ extra snapshot to each of 14 submitted forms in an isolated in-memory copy
 produced 224 submitted snapshots against 210 entries. SQLite integrity and
 foreign keys passed, but full logical verification rejected the mismatch with
 “Historical prescriptions differ from their preparation.” This is synthetic
-evidence only. None of the actual snapshot counts has been verified.
+evidence only. The owner supplied the actual counts separately.
 
 Baseline v1.3.0 backend on the fetched main source passed all 903 tests in
 203.72 seconds. Used the workflow backend command with the pinned environment.
