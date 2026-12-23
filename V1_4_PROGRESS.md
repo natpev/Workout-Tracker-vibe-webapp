@@ -186,3 +186,12 @@ failures with insufficient disk for the updater reserve. Docker rehearsals
 also need a dedicated rerun. Keep the real free-space check and run suites
 separately with their own temporary directories. Next retire remaining old
 presentation and service logic (Case 19), then verify the final release gates.
+
+Updater and Garmin follow-up. Reclaimed space from disposable test builds.
+All 20 affected backend tests passed on a separate rerun without changing
+the free-space floor. The first local Docker run stopped with 17 passes, 10
+failures and 10 errors under disk exhaustion. Require full container testing
+on release/* pushes before merge. A new concurrent CSRF POST test passed on
+13 and 16. Both requests returned the same draft while one simulated Garmin
+request remained blocked. The previous weight row survived byte-for-byte
+at the SQL value level. Next recheck the migrated browser fixtures and Docker.

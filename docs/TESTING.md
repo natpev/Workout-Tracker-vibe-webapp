@@ -207,7 +207,7 @@ backend suite (including release metadata, migrations, configuration preservatio
 and updater recovery), Chromium and Docker. The Docker job compares packaged
 release metadata with the checkout. Branch smoke tests cover startup refusal,
 Compose, schema-14 migration and recovery, mocked Garmin and a code-only v4 update.
-Main and manual runs include the full Docker suite. Run the complete local
+Pushes to `release/*`, main and manual runs include the full Docker suite. Run the complete local
 container-enabled command above before merging. Once the workflow is on main,
 **Actions → Workout Tracker checks → Run workflow** also lets you run the full
 suite on a release branch.

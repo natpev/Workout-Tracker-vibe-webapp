@@ -44,6 +44,9 @@ def page_context(person_id, session_id, message=None):
     with connection() as db:
         owner = catalog.person(db, person_id, archived=True)
         parent = workouts.session(db, person_id, session_id)
+        if parent["status"] == "preparing":
+            # Manual entries are edited through the historical form only.
+            raise catalog.MissingRecord("Workout not found for this person.")
         version = db.execute('PRAGMA user_version').fetchone()[0]
         statistics = None
         if parent['status'] == 'completed' and version >= 10:
@@ -69,11 +72,16 @@ def page_context(person_id, session_id, message=None):
         if current.get('capabilities') is not None:
             weight=current['actual_weight_tenths_lb']
             set_values['weight']='' if weight is None else f'{weight//10}.{weight%10}'
+            checks = {}
+            if current["capabilities"] == 1 and version >= 14:
+                checks = dict(db.execute(
+                    "SELECT set_index, done FROM workout_set_checks WHERE entry_id=?",
+                    (current["id"],),
+                ))
             for index,row in enumerate(current['sets']):
                 set_values[f'status_{index}']=row['status']
-                if current['capabilities']==1 and db.execute('PRAGMA user_version').fetchone()[0]>=14:
-                    checked=db.execute('SELECT done FROM workout_set_checks WHERE entry_id=? AND set_index=?',(current['id'],index)).fetchone()
-                    if checked is not None:set_values[f'done_{index}']='yes' if checked[0] else 'no'
+                if index in checks:
+                    set_values[f'done_{index}']='yes' if checks[index] else 'no'
                 set_values[f'reps_{index}']='' if row['actual_reps'] is None else str(row['actual_reps'])
                 duration=row['actual_duration_seconds']
                 set_values[f'minutes_{index}']='' if duration is None else str(duration//60)

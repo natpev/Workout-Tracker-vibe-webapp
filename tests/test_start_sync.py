@@ -2,7 +2,8 @@
 """Workout-start synchronization uses disposable storage and a controlled transport."""
 
 from datetime import timedelta
-from threading import Event
+from threading import Barrier, Event
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 import pytest
@@ -145,3 +146,66 @@ def test_summary_uses_last_local_measurement(unified_root):
         assert weight("01") == "151.123 lb"
         assert weight("02") == "200 lb"
         assert weight("03") == "None"
+
+
+def test_concurrent_start_posts_share_one_draft_and_one_attempt(unified_root):
+    """Race two independent CSRF sessions against the same optional transport."""
+    root = unified_root
+    person = connected(root)
+    with database_session(root, write=True) as db:
+        original_weights = list(map(tuple, db.execute("SELECT * FROM body_weights")))
+        routine = catalog.create_routine(db, person, "Race")
+        catalog.add_entry(
+            db,
+            person,
+            routine,
+            dict(name="Exercise", capabilities=2, target_sets="1", target_reps="15"),
+        )
+    app = create_app(dict(TESTING=True, WORKOUT_DATA_ROOT=root, WORKOUT_TIMEZONE="UTC"))
+    path = f"/people/{person}/routines/{routine}"
+    ready = Barrier(2)
+    waiting, release = Event(), Event()
+    workers = []
+    launch = g.start_background
+
+    def post():
+        client = app.test_client()
+        token = fields(client.get(path))
+        ready.wait(timeout=10)
+        return client.post(path + "/start", data=token)
+
+    def slow_transport(*args):
+        waiting.set()
+        release.wait(15)
+        return "[]"
+
+    with (
+        patch.object(g, "request", side_effect=slow_transport) as transport,
+        patch.object(
+            g, "start_background", side_effect=lambda *a: workers.append(launch(*a))
+        ),
+        ThreadPoolExecutor(max_workers=2) as pool,
+    ):
+        try:
+            responses = [pool.submit(post) for _ in range(2)]
+            assert waiting.wait(10)
+            # Both redirects must arrive while the mocked network is still blocked.
+            results = [future.result(timeout=5) for future in responses]
+            assert all(response.status_code == 303 for response in results)
+            locations = sorted(response.location for response in results)
+            assert locations[1] == locations[0] + "/resume"
+            assert len(workers) == transport.call_count == 1
+            assert private(root, person)["claim"]
+        finally:
+            release.set()
+            for thread in workers:
+                thread.join(5)
+    assert private(root, person)["claim"] is None
+    with database_session(root) as db:
+        assert (
+            db.execute(
+                "SELECT count(*) FROM workout_sessions WHERE status='draft'"
+            ).fetchone()[0]
+            == 1
+        )
+        assert list(map(tuple, db.execute("SELECT * FROM body_weights"))) == original_weights
