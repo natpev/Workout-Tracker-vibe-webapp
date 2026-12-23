@@ -1,5 +1,6 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
 """Workout-start synchronization uses disposable storage and a controlled transport."""
+
 from datetime import timedelta
 from threading import Event
 from unittest.mock import patch
@@ -17,7 +18,19 @@ def worker(root, person):
     return g.start_background(root, person, "UTC", dataset_generation(root))
 
 
-@pytest.mark.parametrize("mode", ["manual", "scheduled", "failure", "backoff", "active", "today", "disconnected", "expired"])
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "manual",
+        "scheduled",
+        "failure",
+        "backoff",
+        "active",
+        "today",
+        "disconnected",
+        "expired",
+    ],
+)
 def test_start_gate(unified_root, mode):
     root = unified_root
     person = connected(root)
@@ -37,18 +50,26 @@ def test_start_gate(unified_root, mode):
         g.disconnect(root, person)
     if mode == "today":
         with database_session(root, write=True) as db:
-            body.manual(db, person, dict(date=now.date().isoformat(), time="00:00", weight="155"), "UTC")
+            body.manual(
+                db,
+                person,
+                dict(date=now.date().isoformat(), time="00:00", weight="155"),
+                "UTC",
+            )
     with g.storage_lock(root, exclusive=True) as locked:
         state = g.read(locked)
         item = state["people"][person]
         if mode in ("failure", "manual", "scheduled"):
-            item.update(retry_not_before=None, last_attempt=(now - timedelta(hours=11)).isoformat())
+            item.update(
+                retry_not_before=None,
+                last_attempt=(now - timedelta(hours=11)).isoformat(),
+            )
         if mode == "active":
             item.update(claim="owned", last_attempt=now.isoformat())
         if mode == "backoff":
-            item.update(retry_not_before=(now+timedelta(days=1)).isoformat())
+            item.update(retry_not_before=(now + timedelta(days=1)).isoformat())
         if mode == "expired":
-            item.update(last_attempt=(now-timedelta(hours=13)).isoformat())
+            item.update(last_attempt=(now - timedelta(hours=13)).isoformat())
         g.write(locked, state)
     with patch.object(g, "request", return_value="[]") as transport:
         worker(root, person).join(5)
@@ -60,8 +81,15 @@ def test_entry_before_network_returns(unified_root):
     person = connected(root)
     with database_session(root, write=True) as db:
         routine = catalog.create_routine(db, person, "Start")
-        catalog.add_entry(db, person, routine, dict(name="Test", capabilities=2, target_sets="2", target_reps="15"))
-    client = create_app(dict(TESTING=True, WORKOUT_DATA_ROOT=root, WORKOUT_TIMEZONE="UTC")).test_client()
+        catalog.add_entry(
+            db,
+            person,
+            routine,
+            dict(name="Test", capabilities=2, target_sets="2", target_reps="15"),
+        )
+    client = create_app(
+        dict(TESTING=True, WORKOUT_DATA_ROOT=root, WORKOUT_TIMEZONE="UTC")
+    ).test_client()
     path = f"/people/{person}/routines/{routine}"
     started, release = Event(), Event()
 
@@ -72,11 +100,16 @@ def test_entry_before_network_returns(unified_root):
 
     workers = []
     launch = g.start_background
-    with patch.object(g, "request", side_effect=timeout) as transport, patch.object(
-        g, "start_background", side_effect=lambda *a: workers.append(launch(*a))
+    with (
+        patch.object(g, "request", side_effect=timeout) as transport,
+        patch.object(
+            g, "start_background", side_effect=lambda *a: workers.append(launch(*a))
+        ),
     ):
         try:
-            response = client.post(path+"/start", data=fields(client.get(path)), follow_redirects=True)
+            response = client.post(
+                path + "/start", data=fields(client.get(path)), follow_redirects=True
+            )
             assert started.wait(3) and b"workout-form" in response.data
             assert private(root, person)["claim"]
             launch(root, person, "UTC", dataset_generation(root)).join(3)
@@ -94,12 +127,21 @@ def test_summary_uses_last_local_measurement(unified_root):
     with database_session(unified_root, write=True) as db:
         a = catalog.create_person(db, "A")
         b = catalog.create_person(db, "B")
-        for person, day, time, amount in [(a, "01","10:00","150"), (a,"02","04:59","151.123"),
-                                           (b,"02","04:59","180"), (a,"02","05:00","200")]:
-            body.manual(db, person, dict(date="2020-01-"+day, time=time, weight=amount), "UTC")
+        for person, day, time, amount in [
+            (a, "01", "10:00", "150"),
+            (a, "02", "04:59", "151.123"),
+            (b, "02", "04:59", "180"),
+            (a, "02", "05:00", "200"),
+        ]:
+            body.manual(
+                db, person, dict(date="2020-01-" + day, time=time, weight=amount), "UTC"
+            )
+
         def weight(day):
-            return body.workout_weight(db, a, dict(timezone="America/New_York", workout_date="2020-01-"+day))
+            return body.workout_weight(
+                db, a, dict(timezone="America/New_York", workout_date="2020-01-" + day)
+            )
+
         assert weight("01") == "151.123 lb"
         assert weight("02") == "200 lb"
         assert weight("03") == "None"
-

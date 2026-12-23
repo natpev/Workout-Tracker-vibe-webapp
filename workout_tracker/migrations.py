@@ -1,5 +1,5 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
-"""Explicit known-schema -> target-2-through-15 candidate migration called only by the CLI.
+"""Explicit known-schema -> target-2-through-16 candidate migration called only by the CLI.
 
 Reads the original SQLite database and copies it with SQLite's backup API.
 Only the new candidate receives DDL. Fully validated candidates are selected by
@@ -141,13 +141,13 @@ def _write_manifest(path, selection):
 def _migrate_storage(value, target_version=2):
     """Upgrade explicitly; keep original and failed candidates for inspection.
 
-    Known schemas 1–14 may upgrade to supported targets through 15. A matching target
+    Known schemas 1–15 may upgrade to supported targets through 16. A matching target
     invocation is a read-only no-op; downgrades and unknown versions are refused. The caller must stop external tools and
     workers not following our locking protocol before requesting maintenance.
     """
     with storage_lock(value, exclusive=True, nonblocking=True) as root:
         source = _inspect_unlocked(root)
-        if target_version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15) or source["schema_version"] > target_version:
+        if target_version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16) or source["schema_version"] > target_version:
             raise StorageError("Unsupported migration target; downgrade is not permitted.")
         if source["schema_version"] == target_version:
             return {"changed": False, "schema_version": target_version}
@@ -161,7 +161,20 @@ def _migrate_storage(value, target_version=2):
         pending = root / "config" / f"selection-{token}.pending"
         archive = root / "archives" / f"selection-before-{token}.json"
         switched = False
+        report = None
         try:
+            if target_version == 16:
+                from . import migration_report, native_conversion, maintenance, operations
+                report = migration_report.begin()
+                report.update(source_schema=source["schema_version"], storage_id=source["storage_id"],
+                              original=original.name, candidate=candidate_name, source_sha256=original_hash)
+                report["checks"].append("Source identity, exact schema, integrity, ownership and audits")
+                backup = maintenance.backup_locked(root, operations.read_state(root), uuid4().hex)
+                if backup["status"] != "verified":
+                    raise StorageError("Pre-migration backup failed verification.")
+                report.update(backup_id=backup["id"], backup_sha256=backup["sha256"])
+                report["checks"].append("Pre-migration SQLite backup verified")
+                migration_report.publish(root, token, report, "preparing")
             with candidate.open("xb"):
                 candidate.chmod(0o600)
             source_connection = sqlite3.connect(original.as_uri() + "?mode=ro", uri=True)
@@ -171,10 +184,14 @@ def _migrate_storage(value, target_version=2):
                 source_connection.backup(target_connection)
                 from .configuration_protection import capture, verify
                 protected = capture(source_connection)
+                if report is not None:
+                    report["source_counts"] = native_conversion.counts(source_connection)
                 if target_version == 2:
                     _upgrade_candidate(target_connection)
                 else:
-                    _upgrade_candidate(target_connection, target_version)
+                    # First verify the released 1–15 path, including all old cell
+                    # comparisons, before projecting any authorized schema-16 changes.
+                    _upgrade_candidate(target_connection, min(15, target_version))
                 # The old permanent-basis migration has one previously approved
                 # semantic change. Declare each exact routine transition, not a
                 # blanket exemption that could conceal unrelated settings resets.
@@ -264,6 +281,10 @@ def _migrate_storage(value, target_version=2):
                 for name in added:
                     if target_connection.execute(f"SELECT count(*) FROM {name}").fetchone()[0] != 0:
                         raise StorageError("New tables are unexpectedly nonempty.")
+                if report is not None:
+                    report["checks"].append("Original cells and configuration through schema 15")
+                    projection = native_conversion.upgrade(target_connection, report)
+                    report["checks"].append("Native data and configuration compared")
             finally:
                 if target_connection is not None:
                     target_connection.close()
@@ -278,6 +299,12 @@ def _migrate_storage(value, target_version=2):
             # Validate prepared snapshots, chronology and every correction chain.
             from .maintenance import logical_check
             logical_check(candidate, target_version)
+            if report is not None:
+                with maintenance.connect(candidate) as verified:
+                    native_conversion.verify_projection(verified, projection)
+                    migration_report.results(report, native_conversion.counts(verified))
+                report["checks"].append("On-disk values, exact DDL, integrity, foreign keys and audit chains")
+                report["candidate_sha256"] = _digest(candidate)
             if _digest(original) != original_hash or json.loads(active.read_text()) != original_selection:
                 raise StorageError("Original storage changed during maintenance; activation refused.")
             # Session signing material is created only by explicit maintenance,
@@ -290,6 +317,9 @@ def _migrate_storage(value, target_version=2):
                     handle.flush()
                     os.fsync(handle.fileno())
             load_signing_key(root)
+            if report is not None:
+                report["checks"].append("Original file digest and active selection unchanged")
+                migration_report.publish(root, token, report, "validated")
             os.link(active, archive)
             _sync_directory(root / "archives")
             _write_manifest(pending, selection)
@@ -297,6 +327,8 @@ def _migrate_storage(value, target_version=2):
             os.replace(pending, active)
             switched = True
             _sync_directory(root / "config")
+            if report is not None:
+                migration_report.publish(root, token, report, "activated")
         except Exception as error:
             if switched:
                 # Restore selection after a post-switch durability error. Both
@@ -308,6 +340,9 @@ def _migrate_storage(value, target_version=2):
                     _sync_directory(root / "config")
                 except OSError as rollback_error:
                     raise StorageError("Activation durability is uncertain; stop and inspect both preserved databases.") from rollback_error
+            if report is not None:
+                report["discrepancies"].append(type(error).__name__ + " during " + report["outcome"])
+                migration_report.publish(root, token, report, "failed")
             raise StorageError("Migration failed; original selection retained and candidate preserved for inspection. " + (str(error) if isinstance(error, StorageError) else "")) from error
         return {"changed": True, "schema_version": target_version}
 
@@ -319,7 +354,7 @@ def _validate_candidate(root, candidate, selection):
     maintenance call. The public inspect_storage always reads active.json.
     """
     details = _inspect_unlocked(root, selection=selection)
-    if details["schema_version"] not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15) or details["database"] != candidate:
+    if details["schema_version"] not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16) or details["database"] != candidate:
         raise StorageError("Candidate schema validation failed.")
 
 
@@ -331,6 +366,13 @@ def migrate_storage(value, target_version=2):
     try:
         compatible=inspect_storage(value)['schema_version']==target_version
     except StorageError as error:
+        if target_version == 16:
+            from . import migration_report
+            with storage_lock(value, exclusive=True, nonblocking=True) as root:
+                failure = migration_report.begin()
+                failure["discrepancies"].append("Source validation refused before copying")
+                if (root/"archives").is_dir() and not (root/"archives").is_symlink():
+                    migration_report.publish(root, uuid4().hex, failure, "failed")
         emit(value,'ERROR','Database','Explicit migration refused unsafe source storage',error=error)
         raise
     if compatible:

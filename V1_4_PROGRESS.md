@@ -9,8 +9,7 @@ This application was built with a healthy dose of AI, questionable amounts of co
 Use the existing `release/1.4.0` branch from `d88b8c43a232146420518fe5f37a1fa59a303b64`.
 Read AGENTS.md and the owner's approved v1.4.0 scope, then check local status, log,
 diff and remote branches. Baseline release-info returned 1.3.0 / 15. Target is 1.4.0 / 16.
-No application code has changed. No migration to 16, activation, release tag, merge
-or deployment has taken place. No prior tags were advertised by origin.
+Work is on the feature branch only. The release metadata and CLI remain at 1.3.0 / 15 until runtime integration. No prior tags were advertised by origin.
 
 **Owner clarification approved.** Case 6 covers 32 forms with 224 total snapshots.
 The 30 submitted forms have 210 snapshots matching the 210 historical entries
@@ -51,27 +50,27 @@ Ensure standalone migration also has a verified backup and a durable failure rep
 
 | Case | Requirement | Status |
 | --- | --- | --- |
-| 1 | Completed legacy entries to native sets with recorded zero and internal prescription provenance | Pending |
-| 2 | Recorded legacy duration on each applicable set with separate targets | Pending |
-| 3 | No recorded weight means skipped legacy weight sets with NULL actuals | Pending |
-| 4 | Remove discarded sessions and associations only | Pending |
-| 5 | Convert defaults and routine overrides to capabilities with exact semantic comparison | Pending |
-| 6 | Submitted form evidence and verified unused-form deletion | Approved, pending |
-| 7 | Native correction revisions, effective values and original evidence | Pending |
-| 8 | Materialize effective basis and corrected weights exactly once, retain assignments | Pending |
-| 9 | Drop Weight Meaning columns and active usage including Ego | Pending |
-| 10 | Replace normalized sidecars with native sets | Pending |
-| 11 | Merge manual and live workouts exactly once with verified mappings | Approved, pending |
-| 12 | Preserve resumable draft, partial results, NULLs and navigation | Pending |
-| 13 | Retire stored forms and preserve atomic manual entry and retries | Pending |
-| 14 | Repoint registry references and remove registry | Pending |
-| 15 | Remove exercise-level reps, duration and requirement fields | Pending |
-| 16 | Remove measurement type from active storage and use capabilities throughout | Pending |
-| 17 | Required local workout date and nullable occurrence, preserve other timestamps | Pending |
-| 18 | Permanent basis in defaults including disabled Weight | Pending |
+| 1 | Completed legacy entries to native sets with recorded zero and internal prescription provenance | Candidate implementation, broader verification pending |
+| 2 | Recorded legacy duration on each applicable set with separate targets | Candidate implementation, broader verification pending |
+| 3 | No recorded weight means skipped legacy weight sets with NULL actuals | Candidate implementation, broader verification pending |
+| 4 | Remove discarded sessions and associations only | Candidate implementation, broader verification pending |
+| 5 | Convert defaults and routine overrides to capabilities with exact semantic comparison | Candidate implementation, broader verification pending |
+| 6 | Submitted form evidence and verified unused-form deletion | Candidate implementation, broader verification pending |
+| 7 | Native correction revisions, effective values and original evidence | Candidate implementation, broader verification pending |
+| 8 | Materialize effective basis and corrected weights exactly once, retain assignments | Candidate implementation, broader verification pending |
+| 9 | Drop Weight Meaning columns and active usage including Ego | Candidate implementation, broader verification pending |
+| 10 | Replace normalized sidecars with native sets | Candidate implementation, broader verification pending |
+| 11 | Merge manual and live workouts exactly once with verified mappings | Candidate implementation, broader verification pending |
+| 12 | Preserve resumable draft, partial results, NULLs and navigation | Candidate implementation, broader verification pending |
+| 13 | Retire stored forms and preserve atomic manual entry and retries | Candidate implementation, broader verification pending |
+| 14 | Repoint registry references and remove registry | Candidate implementation, broader verification pending |
+| 15 | Remove exercise-level reps, duration and requirement fields | Candidate implementation, broader verification pending |
+| 16 | Remove measurement type from active storage and use capabilities throughout | Candidate implementation, broader verification pending |
+| 17 | Required local workout date and nullable occurrence, preserve other timestamps | Candidate implementation, broader verification pending |
+| 18 | Permanent basis in defaults including disabled Weight | Candidate implementation, broader verification pending |
 | 19 | Remove runtime compatibility paths, retain explicit upgrade tooling | Pending |
-| 20 | Candidate verification and permanent report including failures | Source invariant reproduced, implementation pending |
-| 21 | Remove prompt, nonblocking Garmin with shared 12-hour attempt gate, dated summary weight | Pending |
+| 20 | Candidate verification and permanent report including failures | Candidate implementation, broader verification pending |
+| 21 | Remove prompt, nonblocking Garmin with shared 12-hour attempt gate, dated summary weight | Runtime implemented, regression checks pending |
 
 ## Affected areas and outstanding checks
 
@@ -116,3 +115,14 @@ old last_attempt. The prompt table will retire with schema 16.
 Garmin/body/start tests passed 124 cases after fixing the concurrency test's
 mock return value. Browser, Docker and full regression runs remain outstanding.
 Next implement schema 16 conversion and validation on isolated copies.
+
+Candidate checkpoint. Four new synthetic migration tests passed. They cover
+the corrected 32-form example, preservation of 210 entries and skips/zero,
+backup/restore, legacy 2 × 60 seconds, explicit 12/10/0, 14 archived basis
+assignments, 15 correction records and rejection of a changed target. The
+original schema is fully compared through 15 before projecting native cells.
+The verified backup and private archives/migration-16-*.json report are saved
+in disposable storage. Additional fault, audit, draft and deletion tests remain.
+Do not expose the CLI target until the new runtime, removal of old paths,
+metadata, regression and release checks are ready. Next wire native readers,
+writes, correction and catalog services. No actual backup was available.

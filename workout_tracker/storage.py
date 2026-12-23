@@ -29,6 +29,7 @@ from .icon_size_schema import ICON_SIZE_OBJECTS
 from .unified_schema import UNIFIED_OBJECTS
 from .ego_schema import EGO_OBJECTS
 from .normalized_schema import NORMALIZED_OBJECTS
+from .native_schema import OBJECTS as NATIVE_OBJECTS
 from .workout_schema import WORKOUT_OBJECTS
 from .history_schema import HISTORY_OBJECTS
 
@@ -66,6 +67,7 @@ RELEASED_OBJECTS = {
     13: TABLES | UNIFIED_OBJECTS,
     14: TABLES | EGO_OBJECTS,
     15: TABLES | NORMALIZED_OBJECTS,
+    16: TABLES | NATIVE_OBJECTS,
 }
 
 
@@ -145,7 +147,7 @@ def _selection(root, selection=None, database_override=None):
     if not isinstance(filename, str) or not (
         filename == f"schema-1-{storage_id}.sqlite3"
         or re.fullmatch(
-            rf"schema-(?:[23456789]|10|11|12|13|14|15)-{storage_id}-[0-9a-f]{{32}}\.sqlite3",
+            rf"schema-(?:[23456789]|10|11|12|13|14|15|16)-{storage_id}-[0-9a-f]{{32}}\.sqlite3",
             filename,
         )
     ):
@@ -255,6 +257,7 @@ def _check_schema(connection, storage_id, filename):
         "unified_sets_and_body_weight",
         "ego_lifts_and_garmin_precision",
         "normalized_legacy_history",
+        "canonical_workouts",
     )
     migrations = list(enumerate(names[:version], 1))
     if (
@@ -536,6 +539,7 @@ def database_session(value, *, write=False, minimum_version=2):
         # Schema 6+ deletion guards use this function. Only verified project
         # DDL can run with trusted schema enabled.
         connection.create_function("deletion_in_progress", 0, lambda: 0)
+        connection.create_function("correction_in_progress", 0, lambda: 0)
         connection.create_function("normalization_in_progress", 0, lambda: 0)
         if details["schema_version"] >= 6:
             connection.execute("PRAGMA trusted_schema=ON")

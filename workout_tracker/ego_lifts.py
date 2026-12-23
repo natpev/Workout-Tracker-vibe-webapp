@@ -289,7 +289,7 @@ def _verify_audits(db, expected=None):
                     "exercise_id",
                     "exercise_name",
                     "weight_basis",
-                    "weight_meaning",
+                    *(("weight_meaning",) if "weight_meaning" in before else ()),
                     "occurred_at",
                     "created_at",
                     "submission_id",
