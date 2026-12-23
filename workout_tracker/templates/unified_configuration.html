@@ -1,6 +1,6 @@
 {# SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
    One capability selection drives all combinations; disabled fields are also validated server-side. #}
-<input type="hidden" name="measurement_type" value="flex"><input type="hidden" name="capabilities_form" value="yes">
+<input type="hidden" name="capabilities_form" value="yes">
 <fieldset class="mode" aria-label="Measurements"><legend>Track these measurements</legend>{% for key,bit,label in [('weight',1,'Weight'),('reps',2,'Repetitions'),('duration',4,'Duration')] %}<label><input type="checkbox" name="enable_{{ key }}" value="yes" data-capability="{{ bit }}" {% if has_capability(item,bit) %}checked{% endif %}>{{ label }}</label>{% endfor %}</fieldset>
 <p class="input-hint">Select at least one. Weight is recorded once per exercise; repetitions, durations and status are recorded for each set.</p>
 <label>Number of sets<input name="target_sets" type="number" min="1" max="1000" value="{{ item.target_sets if item else 3 }}" required></label>

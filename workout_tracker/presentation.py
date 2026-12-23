@@ -62,8 +62,8 @@ def correction_changes(before, after):
     )
     add(
         "Duration",
-        before["actual_duration_seconds"],
-        after["actual_duration_seconds"],
+        before.get("actual_duration_seconds"),
+        after.get("actual_duration_seconds"),
         duration,
     )
     add(

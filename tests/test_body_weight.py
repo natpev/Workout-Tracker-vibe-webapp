@@ -82,10 +82,10 @@ def test_workout_direct_resume_and_retry(unified_root):
     with database_session(unified_root) as db:
         assert db.execute("SELECT count(*) FROM body_weights").fetchone()[0] == 0
         assert db.execute("SELECT count(*) FROM workout_sessions").fetchone()[0] == 1
-        assert (
-            db.execute("SELECT count(*) FROM workout_weighin_prompts").fetchone()[0]
-            == 0
-        )
+        if db.execute("PRAGMA user_version").fetchone()[0] == 16:
+            assert not db.execute("SELECT 1 FROM sqlite_schema WHERE name='workout_weighin_prompts'").fetchone()
+        else:
+            assert db.execute("SELECT count(*) FROM workout_weighin_prompts").fetchone()[0] == 0
 
 
 @pytest.mark.parametrize(

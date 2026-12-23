@@ -126,3 +126,24 @@ in disposable storage. Additional fault, audit, draft and deletion tests remain.
 Do not expose the CLI target until the new runtime, removal of old paths,
 metadata, regression and release checks are ready. Next wire native readers,
 writes, correction and catalog services. No actual backup was available.
+
+Native service checkpoint. Cases 1–6, 10–18 now have candidate and service
+paths, with release checks outstanding. Cases 7–9 include native corrections,
+Ego and mixed-workout deletion. Strengthen independent evidence checks next.
+Case 19 is transitional. Archive and schema 16 paths currently coexist in
+services. Retire obsolete web/worker paths before publishing 1.4.0. Case 20
+now also has a fresh synthetic inventory matching the approved 233 old results,
+19 durations including five two-set minutes, nine skipped weight entries,
+13 discarded sessions with 101 entries, 19 defaults, 28 overrides, corrected
+Case 6 inventory, 36 completed sessions and one 8-entry, 22-set draft. Migration
+and subsequent resume/finish passed with original bytes unchanged. This is
+not the owner's backup. The basis fixture is separate from that inventory.
+
+Passed 68 configuration, workout, deletion and candidate checks, then the
+additional scale rehearsal. Chromium passed 4 upgraded-history/layout tests
+and 16 schema-16 release workflows. The expanded backend run exposed tests
+using old table names or passing 13 to validation on schema 16. Updated those
+tests to check the active storage model. The earlier high-precision Garmin
+import fixture specifically needs schema 13. Its file passed all 65 tests.
+Rerun the full suite on final code. GitHub checks for d0626d9 passed all
+three branch jobs. Release metadata, full Docker, docs and final gates pending.

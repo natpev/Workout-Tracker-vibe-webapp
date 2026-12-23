@@ -204,7 +204,7 @@ def build(person, completed, start, end, zone):
                 caps,
                 entry["weight_basis"],
                 entry["unit"],
-                entry["weight_meaning"],
+                entry.get("weight_meaning", ""),
             )
             record = records.setdefault(
                 key,

@@ -6,12 +6,12 @@ from workout_tracker.storage import initialize_storage, database_session
 from workout_tracker.migrations import migrate_storage
 
 
-@pytest.fixture
-def unified_root(tmp_path):
+@pytest.fixture(params=[13,16])
+def unified_root(tmp_path,request):
     """Only a new synthetic tree is explicitly initialized and migrated."""
     root = tmp_path / "unified"
     initialize_storage(root)
-    migrate_storage(root, 13)
+    migrate_storage(root, request.param)
     return root
 
 
@@ -35,7 +35,11 @@ def test_all_capabilities_one_weight_per_exercise_and_three_set_states(
         item = c.add_entry(db, person, routine, values)
         session, _ = w.start(db, person, routine, "UTC")
         row = w.entries(db, person, session)[0]
-        assert row["capabilities"] == caps and row["measurement_type"] == "flex"
+        assert row["capabilities"] == caps
+        if db.execute("PRAGMA user_version").fetchone()[0] == 16:
+            assert "measurement_type" not in row
+        else:
+            assert row["measurement_type"] == "flex"
         assert (
             row["sets"]
             == [
@@ -125,7 +129,7 @@ def test_historical_sets_and_append_only_corrections(unified_root, caps):
         h.correct(db, person, identity, corrected)
         assert h.original(db, person, identity) == original
         assert h.effective(db, person, identity)[1][0]["increase_next_time"] == 1
-        logical_check_connection(db, 13)
+        logical_check_connection(db, db.execute("PRAGMA user_version").fetchone()[0])
 
 
 @pytest.mark.parametrize("caps", range(1, 8))
@@ -194,7 +198,7 @@ def test_effective_set_corrections_are_atomic_and_feed_every_reader(unified_root
         )
         expected = 50 * (9 if caps & 2 else 1) if caps & 1 else 0
         assert report["total"] == expected
-        logical_check_connection(db, 13)
+        logical_check_connection(db, db.execute("PRAGMA user_version").fetchone()[0])
 
 
 def test_invalid_sets_roll_back_and_completed_sql_rows_stay_immutable(unified_root):
@@ -259,9 +263,10 @@ def test_permanent_exercise_deletion_projects_new_set_audits_without_touching_bo
         d.delete_exercise(db,person,exercise,approval(db,'exercise',exercise,person))
         parent,rows=h.effective(db,person,identity)
         assert len(rows)==1 and rows[0]['name']=='Keep' and rows[0]['actual_weight_tenths_lb']==500
-        assert db.execute('SELECT count(*) FROM historical_sets').fetchone()[0]==2
+        table = "workout_sets" if db.execute("PRAGMA user_version").fetchone()[0] == 16 else "historical_sets"
+        assert db.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 2
         assert len(b.records(db,person,'UTC'))==1
-        logical_check_connection(db,13)
+        logical_check_connection(db, db.execute("PRAGMA user_version").fetchone()[0])
 
 
 def test_sql_capability_guards_reject_duplicate_actual_storage_and_false_completion(unified_root):
@@ -271,7 +276,13 @@ def test_sql_capability_guards_reject_duplicate_actual_storage_and_false_complet
         person=c.create_person(db,'SQL guards');routine=c.create_routine(db,person,'Routine')
         c.add_entry(db,person,routine,dict(name='Weight',capabilities=1,target_sets='1',weight_basis='total'))
         session,_=w.start(db,person,routine,'UTC');row=w.entries(db,person,session)[0]
-        with pytest.raises(sqlite3.IntegrityError):db.execute('UPDATE workout_entries SET actual_duration_seconds=1 WHERE id=?',(row['id'],))
+        if db.execute("PRAGMA user_version").fetchone()[0] == 16:
+            assert "actual_duration_seconds" not in row
+            with pytest.raises(sqlite3.OperationalError,match="no such column"):
+                db.execute("UPDATE workout_entries SET actual_duration_seconds=1 WHERE id=?",(row["id"],))
+        else:
+            with pytest.raises(sqlite3.IntegrityError):
+                db.execute("UPDATE workout_entries SET actual_duration_seconds=1 WHERE id=?",(row["id"],))
         with pytest.raises(sqlite3.IntegrityError):db.execute("UPDATE workout_sets SET status='completed' WHERE entry_id=?",(row['id'],))
         db.execute("UPDATE workout_sets SET status='skipped' WHERE entry_id=?",(row['id'],))
         db.execute('UPDATE workout_entries SET actual_weight_tenths_lb=0 WHERE id=?',(row['id'],))

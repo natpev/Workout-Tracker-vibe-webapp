@@ -83,7 +83,7 @@ def values_for_rows(parent,rows,correction,display_clock,fold='',*,blank_reps=Fa
                 correction_revision=str(parent.get('correction_revision',0)))
     if correction:
         for index,row in enumerate(rows):
-            weight=row['actual_weight_tenths_lb'];duration=row['actual_duration_seconds']
+            weight=row['actual_weight_tenths_lb'];duration=row.get('actual_duration_seconds')
             values.update({f'weight_{index}':'' if weight is None else f'{weight//10}.{weight%10}',
                            f'minutes_{index}':'' if duration is None else str(duration//60),
                            f'seconds_{index}':'' if duration is None else str(duration%60),

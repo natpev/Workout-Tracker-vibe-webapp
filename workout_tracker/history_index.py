@@ -65,6 +65,17 @@ def ordered_ids(
         limit=limit,
         offset=offset,
     )
+    if db.execute("PRAGMA user_version").fetchone()[0] == 16:
+        sql = """SELECT id FROM workout_sessions WHERE person_id=:person AND status='completed'
+                 AND (:start='' OR workout_date>=:start) AND (:end='' OR workout_date<=:end)
+                 AND (:routine='' OR routine_id=:routine)
+                 AND (:exercise='' OR id IN (SELECT session_id FROM workout_entries
+                     WHERE person_id=:person AND exercise_id=:exercise))
+                 ORDER BY workout_date DESC, utc_key(occurred_at) DESC, finished_at DESC,id DESC
+                 LIMIT :limit OFFSET :offset"""
+        for row in db.execute(sql,parameters):
+            yield row[0]
+        return
     query = (
         _TIMELINE.format(hint="")
         + """
@@ -90,6 +101,15 @@ def ordered_ids(
 def choices(db, person):
     """Return only distinct choices, keeping the newest snapshot label per ID."""
     db.create_function("utc_key", 1, utc_key, deterministic=True)
+    if db.execute("PRAGMA user_version").fetchone()[0] == 16:
+        routines, exercises = {}, {}
+        for row in db.execute("""SELECT s.routine_id,s.routine_name,e.exercise_id,e.name
+                FROM workout_sessions s JOIN workout_entries e ON e.session_id=s.id
+                WHERE s.person_id=? AND s.status='completed'
+                ORDER BY s.workout_date DESC,utc_key(s.occurred_at) DESC,s.finished_at DESC,s.id DESC,e.position""",(person,)):
+            routines.setdefault(row[0],row[1])
+            exercises.setdefault(row[2],row[3])
+        return routines,exercises
     query = (
         # The three label projections share this result. Compute correction
         # dates once per workout rather than repeating the lookup per entry.

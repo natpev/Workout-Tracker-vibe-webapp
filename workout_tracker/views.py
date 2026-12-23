@@ -160,7 +160,7 @@ def exercises(person_id):
             selected=catalog.person(db,person_id)
             if request.method=='POST':
                 if request.form.get('action')=='create':
-                    catalog.create_definition(db,person_id,request.form.get('name'),request.form if 'measurement_type' in request.form else None)
+                    catalog.create_definition(db,person_id,request.form.get('name'),request.form if 'measurement_type' in request.form or 'capabilities_form' in request.form else None)
                 else:
                     if request.form.get('action')=='archive':
                         if db.execute('PRAGMA user_version').fetchone()[0]>=6:
@@ -250,11 +250,14 @@ def edit_entry(person_id, routine_id, entry_id):
             elif action=='save':
                 from .measurements import adapt
                 adapted=adapt(db,raw)
-                changing=db.execute('PRAGMA user_version').fetchone()[0]>=11 and (adapted.get('measurement_type')!=item['measurement_type'] or (adapted.get('capabilities') is not None and adapted.get('capabilities')!=dict(item).get('capabilities')))
+                changing=db.execute('PRAGMA user_version').fetchone()[0]>=11 and (adapted.get('measurement_type')!=dict(item).get('measurement_type') or (adapted.get('capabilities') is not None and adapted.get('capabilities')!=dict(item).get('capabilities')))
                 if changing:
-                    from .measurements import adapt
-                    checked=catalog.locked_configuration(db,item['exercise_id'],item,adapt(db,raw),confirmed_type_change=True)
-                    catalog.configure(checked)
+                    if db.execute("PRAGMA user_version").fetchone()[0] == 16:
+                        from .native_catalog import configuration
+                        checked = catalog.default_values(configuration(db, item['exercise_id'], item, raw, True))
+                    else:
+                        checked=catalog.locked_configuration(db,item['exercise_id'],item,adapted,confirmed_type_change=True)
+                        catalog.configure(checked)
                     revision=routine_token(db,person_id,routine_id)
                     token=serializer.dumps(dict(person=person_id,routine=routine_id,entry=entry_id,values=checked,revision=revision))
                     preview=dict(person=selected,routine=parent,item=item,new_kind=adapted.get('measurement_type'),new_capabilities=adapted.get('capabilities'),token=token,revision=revision)

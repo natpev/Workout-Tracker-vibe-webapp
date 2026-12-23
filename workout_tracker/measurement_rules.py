@@ -9,6 +9,9 @@ from .catalog import ValidationError
 
 def assigned(db,exercise):
     """Read the exercise's lifetime convention, including a dormant assignment."""
+    if db.execute("PRAGMA user_version").fetchone()[0] == 16:
+        row = db.execute("SELECT weight_basis FROM exercise_defaults WHERE exercise_id=?", (exercise,)).fetchone()
+        return row[0] if row and row[0] != "not_configured" else None
     row=db.execute('SELECT basis FROM exercise_weight_basis WHERE exercise_id=?',(exercise,)).fetchone()
     return row[0] if row else None
 

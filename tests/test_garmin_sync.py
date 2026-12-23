@@ -158,7 +158,7 @@ def test_multiple_daily_weighins_deduplicate_across_wire_timestamp_formats(
             dict(r) for r in db.execute("SELECT * FROM body_weights ORDER BY id")
         ] == before
         assert db.execute("SELECT count(*) FROM body_weight_audit").fetchone()[0] == 3
-        logical_check_connection(db, 13)
+        logical_check_connection(db, db.execute("PRAGMA user_version").fetchone()[0])
 
 
 @pytest.mark.parametrize(
@@ -194,7 +194,7 @@ def test_unexpected_errors_and_cancellation_release_claim_without_secrets(
     )
     with database_session(unified_root) as db:
         assert len(b.records(db, person, "UTC")) == 1
-        logical_check_connection(db, 13)
+        logical_check_connection(db, db.execute("PRAGMA user_version").fetchone()[0])
 
 
 def test_validation_failure_clears_claim_and_preserves_entire_existing_database(
@@ -247,6 +247,8 @@ def test_killed_worker_lease_recovers_and_concurrent_current_claim_is_protected(
     assert private(unified_root, person)["claim"] == "active-synthetic"
 
 
+# This wire format predates the schema-14 one-decimal database constraint.
+@pytest.mark.parametrize("unified_root", [13], indirect=True)
 def test_legacy_imports_are_not_blindly_reinterpreted_or_rewritten(unified_root):
     """Preserve old source values/audits and atomically refuse an ambiguous old mismatch."""
     person = connected(unified_root)
@@ -272,7 +274,7 @@ def test_legacy_imports_are_not_blindly_reinterpreted_or_rewritten(unified_root)
         assert [
             dict(r) for r in db.execute("SELECT * FROM body_weight_audit ORDER BY id")
         ] == audits
-        logical_check_connection(db, 13)
+        logical_check_connection(db, db.execute("PRAGMA user_version").fetchone()[0])
 
 
 def test_conflicting_measurements_at_one_timestamp_are_rejected_but_equal_decimals_retry():

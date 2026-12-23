@@ -25,7 +25,7 @@ def append_series(groups, parent, row):
         key = (
             row["exercise_id"],
             row["unit"],
-            meaning(row["weight_meaning"]),
+            meaning(row.get("weight_meaning", "")),
             row.get("weight_basis", "not_configured"),
             axis,
         )
@@ -36,7 +36,7 @@ def append_series(groups, parent, row):
                 weight_basis=row.get("weight_basis", "not_configured"),
                 kind=axis,
                 combined=False,
-                meaning=row["weight_meaning"],
+                meaning=row.get("weight_meaning", ""),
                 exercise_id=row["exercise_id"],
                 points=[],
                 records=[],

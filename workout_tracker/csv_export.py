@@ -34,7 +34,7 @@ def kind_for(row):
     return 'flex:'+str(row['capabilities']) if row.get('capabilities') is not None else row['measurement_type']
 
 
-def column_labels(kind,modern):
+def column_labels(kind,modern,native=False):
     """Stable wide-column labels separate exercise weight from independent set results."""
     if kind.startswith('flex:'):
         caps=int(kind[5:]);labels=[]
@@ -43,13 +43,13 @@ def column_labels(kind,modern):
         if caps&2:labels.append('Actual Repetitions by Set')
         if caps&4:labels.append('Actual Durations by Set')
         labels.append('Set Statuses')
-        labels.append('Original Exercise Duration')
+        if not native:labels.append('Original Exercise Duration')
         return tuple(labels)
     labels=(('Weight (lb)','Duration','Sets × Target Duration') if kind=='weight_duration' else ('Weight (lb)','Sets × Reps') if kind=='weight' else ('Duration','Sets × Target Duration'))
     return labels+('Actual Repetitions by Set',) if modern and kind=='weight' else labels
 
 
-def flex_cells(row):
+def flex_cells(row,native=False):
     """Blank actual cells remain blank for skipped sets; statuses retain the distinction."""
     caps=row['capabilities'];cells=[]
     if caps&1:cells.append('' if row['actual_weight_tenths_lb'] is None else weight(row['actual_weight_tenths_lb']))
@@ -61,7 +61,7 @@ def flex_cells(row):
     if caps&4:cells.append('; '.join('' if s['actual_duration_seconds'] is None else duration(s['actual_duration_seconds']) for s in row['sets']))
     cells.append('; '.join(s['status'] for s in row['sets']))
     recorded = row.get("legacy_duration_seconds")
-    cells.append("" if recorded is None else duration(recorded))
+    if not native:cells.append("" if recorded is None else duration(recorded))
     return tuple(cells)
 
 
@@ -75,6 +75,7 @@ def wide_csv(db, person_id, filters, selected):
     duration and historical-target triple.
     """
     modern=db.execute('PRAGMA user_version').fetchone()[0]>=10
+    native=h.canonical(db)
     completed=h.all_completed(db,person_id)
     if db.execute('PRAGMA user_version').fetchone()[0]>=11:
         from .exercise_listing import ordering
@@ -94,12 +95,12 @@ def wide_csv(db, person_id, filters, selected):
         for row in rows:
             if row['exercise_id'] not in selected:
                 continue
-            group = (row['exercise_id'], kind_for(row), row['unit'], row['weight_meaning'], row.get('weight_basis','not_configured'))
+            group = (row['exercise_id'], kind_for(row), row['unit'], row.get('weight_meaning',''), row.get('weight_basis','not_configured'))
             repeats[group] += 1
             key = (*group, repeats[group])
             kind = kind_for(row)
             if kind.startswith('flex:'):
-                cells[key]=flex_cells(row);keys.add(key);continue
+                cells[key]=flex_cells(row,native);keys.add(key);continue
             actual_weight, actual_duration = row['actual_weight_tenths_lb'], row['actual_duration_seconds']
             weight_cell = '' if actual_weight is None else weight(actual_weight)
             duration_cell = '' if actual_duration is None else duration(actual_duration)
@@ -126,13 +127,13 @@ def wide_csv(db, person_id, filters, selected):
             for row in rows:
                 if row['exercise_id'] not in absent:
                     continue
-                group = (row['exercise_id'], kind_for(row), row['unit'], row['weight_meaning'], row.get('weight_basis','not_configured'))
+                group = (row['exercise_id'], kind_for(row), row['unit'], row.get('weight_meaning',''), row.get('weight_basis','not_configured'))
                 repeats[group] += 1
                 keys.add((*group, repeats[group]))
     if db.execute('PRAGMA user_version').fetchone()[0]>=11:
         for identity in set(selected)-{key[0] for key in keys}:
             preset=db.execute('SELECT * FROM exercise_defaults WHERE exercise_id=?',(identity,)).fetchone()
-            if preset:keys.add((identity,kind_for(preset),preset['unit'],preset['weight_meaning'],preset['weight_basis'],1))
+            if preset:keys.add((identity,kind_for(preset),preset['unit'],dict(preset).get('weight_meaning',''),preset['weight_basis'],1))
     # Names label columns only; full IDs disambiguate matching names without
     # merging or repairing any definitions. Measurements use captured groups.
     duplicates = Counter(names[identity].casefold() for identity in selected)
@@ -153,13 +154,13 @@ def wide_csv(db, person_id, filters, selected):
             label+=' ('+capability_label(int(kind[5:]))+'; per-set)'
         if slot > 1:
             label += f' [occurrence {slot}]'
-        labels=column_labels(kind,modern)
+        labels=column_labels(kind,modern,native)
         header.extend(label + ' — ' + part for part in labels)
     buffer = StringIO(newline=''); writer = csv.writer(buffer, lineterminator='\r\n')
     writer.writerow([spreadsheet_text(cell) for cell in header])
     for parent, cells in records:
         row = [parent['workout_date'], (parent['workout_time'] or '')[:5], parent['routine_name'], parent['id']]
         for key in ordered:
-            row.extend(cells.get(key, ('',) * len(column_labels(key[1],modern))))
+            row.extend(cells.get(key, ('',) * len(column_labels(key[1],modern,native))))
         writer.writerow([spreadsheet_text(cell) for cell in row])
     return buffer.getvalue()

@@ -202,3 +202,154 @@ def test_failed_projection_preserves_original(tmp_path):
     assert selected(root) == source and source.read_bytes() == original
     assert inspect_storage(root)["schema_version"] == 15
     assert report(root)["outcome"] == "failed"
+
+
+def test_approved_scale_rehearsal(tmp_path):
+    """Independent synthetic inventory with old and new rows and a resumable draft."""
+    root = tmp_path / "scale"
+    initialize_storage(root)
+    migrate_storage(root, 9)
+    with database_session(root, write=True) as db:
+        owner = catalog.create_person(db, "Synthetic")
+        ids = []
+        for i in range(19):
+            ids.append(
+                catalog.create_definition(
+                    db,
+                    owner,
+                    f"Movement {i}",
+                    dict(
+                        measurement_type="time" if i == 0 else "weight",
+                        weight_basis="total",
+                        seconds="45",
+                        target_sets="2" if i < 3 else "3",
+                        target_reps="15",
+                    ),
+                )
+            )
+        routines = []
+        for n, indexes in enumerate((range(7), range(1, 8), range(1, 9), range(8, 14))):
+            routine = catalog.create_routine(db, owner, f"Group {n}")
+            routines.append(routine)
+            for i in indexes:
+                catalog.add_entry(
+                    db,
+                    owner,
+                    routine,
+                    dict(exercise_id=ids[i], use_library_defaults="yes"),
+                )
+        for i in range(32):
+            session = history.prepare(
+                db,
+                owner,
+                routines[int(i >= 19)],
+                dict(workout_date="2020-02-29", workout_time=""),
+                "UTC",
+            )
+            if i >= 30:
+                continue
+            values = {f"weight_{j}": "40" for j in range(7)}
+            if i < 19:
+                values.pop("weight_0")
+                values["seconds_0"] = "60" if i < 5 else "45"
+            if i < 9:
+                values.pop("weight_1")
+            history.complete_historical(db, owner, session, values)
+        for i in range(13):
+            draft, _ = workouts.start(db, owner, routines[2 if i < 10 else 1], "UTC")
+            workouts.discard(db, owner, draft, dict(revision="0", confirm="yes"))
+        for routine in (routines[2], routines[2], routines[1]):
+            live, _ = workouts.start(db, owner, routine, "UTC")
+            entries = workouts.entries(db, owner, live)
+            for i, entry in enumerate(entries):
+                save = workouts.finish if i + 1 == len(entries) else workouts.update
+                save(
+                    db,
+                    owner,
+                    live,
+                    dict(
+                        revision=str(i),
+                        entry_id=entry["id"],
+                        current_position=str(i),
+                        weight="40",
+                    ),
+                )
+    migrate_storage(root, 15)
+    with database_session(root, write=True) as db:
+        for i in range(3):
+            live, _ = workouts.start(db, owner, routines[2], "UTC")
+            first = workouts.entries(db, owner, live)[0]
+            workouts.finish(
+                db,
+                owner,
+                live,
+                dict(
+                    revision="0",
+                    entry_id=first["id"],
+                    current_position="0",
+                    automatic_sets="yes",
+                    weight="40",
+                    reps_0="0",
+                    reps_1="15",
+                ),
+            )
+        draft, _ = workouts.start(db, owner, routines[2], "UTC")
+        stored = workouts.entries(db, owner, draft)
+        assert len(stored) == 8 and sum(len(e["sets"]) for e in stored) == 22
+        assert db.execute("SELECT count(*) FROM workout_registry").fetchone()[0] == 36
+    original = selected(root)
+    content = original.read_bytes()
+    migrate_storage(root, 16)
+    assert original.read_bytes() == content
+    cases = report(root)["cases"]
+    assert cases["1"]["legacy_completed"] == 233
+    assert cases["2"]["recorded_duration_entries"] == 19
+    assert cases["3"]["skipped_weight_entries"] == 9
+    assert cases["4"] == dict(deleted_sessions=13, deleted_entries=101)
+    assert cases["5"] == dict(defaults=19, overrides=28)
+    assert cases["6"] == dict(
+        submitted_forms=30,
+        preserved_snapshots=210,
+        deleted_forms=2,
+        deleted_snapshots=14,
+    )
+    assert cases["10"]["retired_results"] == 233
+    assert cases["11"] == dict(manual_workouts=30, entries=210)
+    assert cases["14"]["repointed_sessions"] == 36
+    with database_session(root, write=True) as db:
+        completed = history.all_completed(db, owner)
+        assert len(completed) == 36
+        assert (
+            sum(
+                [s["actual_duration_seconds"] for s in row["sets"]] == [60, 60]
+                for _, rows in completed
+                for row in rows
+            )
+            == 5
+        )
+        assert workouts.start(db, owner, routines[2], "UTC") == (draft, False)
+        resumed = workouts.entries(db, owner, draft)
+        assert [[e["id"], e["exercise_id"], e["sets"]] for e in resumed] == [
+            [e["id"], e["exercise_id"], e["sets"]] for e in stored
+        ]
+        assert all(
+            s["status"] == "incomplete" and s["actual_reps"] is None
+            for r in resumed
+            for s in r["sets"]
+        )
+        workouts.finish(
+            db,
+            owner,
+            draft,
+            dict(
+                revision="0",
+                entry_id=resumed[0]["id"],
+                current_position="0",
+                automatic_sets="yes",
+                weight="40",
+                reps_0="0",
+                reps_1="15",
+            ),
+        )
+        assert len(history.all_completed(db, owner)) == 37
+    assert inspect_storage(root)["schema_version"] == 16

@@ -221,10 +221,11 @@ def filters(db, person_id):
     ):
         raise c.ValidationError("Choose a valid Progress date range.")
     exercise = request.args.get("exercise", "")
+    from .history import canonical
     # The library is shared. Archived choices must have this person's history.
     for identity, tables in (
         (exercise, ("ego_lifts",)),
-        (progress.get("progress_exercise"), ("workout_entries", "historical_entries")),
+        (progress.get("progress_exercise"), ("workout_entries",) if canonical(db) else ("workout_entries", "historical_entries")),
     ):
         if (
             not identity

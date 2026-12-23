@@ -54,20 +54,21 @@ def personal_records(db, person, exercise=""):
     not a winning lift. Break ties just as the full history reader does.
     """
     clause, args = _attempts(person, exercise)
+    extra = "" if h.canonical(db) else ",weight_meaning"
     return records(
         db.execute(
             f"""
         WITH ranked AS (
-            SELECT exercise_id,exercise_name,weight_basis,weight_meaning,
+            SELECT exercise_id,exercise_name,weight_basis{extra},
                    weight_tenths_lb,repetitions,occurred_at,id,
                    row_number() OVER (
-                       PARTITION BY exercise_id,weight_basis,weight_meaning,
+                       PARTITION BY exercise_id,weight_basis{extra},
                                     min(repetitions,11)
                        ORDER BY weight_tenths_lb DESC,repetitions DESC,
                                 occurred_at DESC,id DESC
                    ) AS best,
                    row_number() OVER (
-                       PARTITION BY exercise_id,weight_basis,weight_meaning
+                       PARTITION BY exercise_id,weight_basis{extra}
                        ORDER BY occurred_at DESC,id DESC
                    ) AS latest
             FROM ego_lifts WHERE {clause}
@@ -126,10 +127,8 @@ def audit(db, before, after):
 
 def weight_basis(db, exercise):
     """A permanently assigned convention also applies when Weight is currently disabled."""
-    assigned = db.execute(
-        "SELECT basis FROM exercise_weight_basis WHERE exercise_id=?", (exercise,)
-    ).fetchone()
-    return assigned[0] if assigned else "total"
+    from .measurement_rules import assigned
+    return assigned(db, exercise) or "total"
 
 
 def save(db, person, exercise, values):
@@ -156,15 +155,19 @@ def save(db, person, exercise, values):
     basis = weight_basis(db, exercise)
     identity = uuid4().hex
     stamp = w.now().isoformat()
+    columns = ["id", "person_id", "exercise_id", "exercise_name", "weight_basis",
+               "weight_tenths_lb", "repetitions", "occurred_at", "created_at", "updated_at", "submission_id"]
+    if "weight_meaning" in defaults.keys():
+        columns.insert(5, "weight_meaning")
     db.execute(
-        "INSERT INTO ego_lifts(id,person_id,exercise_id,exercise_name,weight_basis,weight_meaning,weight_tenths_lb,repetitions,occurred_at,created_at,updated_at,submission_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        f"INSERT INTO ego_lifts({','.join(columns)}) VALUES ({','.join('?' for _ in columns)})",
         (
             identity,
             person,
             exercise,
             definition["name"],
             basis,
-            defaults["weight_meaning"],
+            *((defaults["weight_meaning"],) if "weight_meaning" in columns else ()),
             weight,
             reps,
             stamp,
@@ -204,13 +207,13 @@ def records(rows):
     """Compare only compatible exercise/basis/meaning groups; 1RM uses exact Epley fractions."""
     groups = {}
     for row in rows:
-        key = (row["exercise_id"], row["weight_basis"], row["weight_meaning"])
+        key = (row["exercise_id"], row["weight_basis"], dict(row).get("weight_meaning", ""))
         group = groups.setdefault(
             key,
             dict(
                 name=row["exercise_name"],
                 basis=row["weight_basis"],
-                meaning=row["weight_meaning"],
+                meaning=dict(row).get("weight_meaning", ""),
                 heaviest=None,
                 estimate=None,
             ),

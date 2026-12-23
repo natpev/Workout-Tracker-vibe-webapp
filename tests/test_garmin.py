@@ -149,7 +149,7 @@ def test_revised_garmin_record_is_audited_not_duplicated(unified_root):
         assert db.execute("SELECT count(*) FROM body_weight_audit").fetchone()[0] == 3
         from workout_tracker.maintenance import logical_check_connection
 
-        logical_check_connection(db, 13)
+        logical_check_connection(db, db.execute("PRAGMA user_version").fetchone()[0])
 
 
 def test_rate_limit_and_disconnect_during_request_are_safe(unified_root):

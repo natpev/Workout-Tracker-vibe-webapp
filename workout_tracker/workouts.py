@@ -132,6 +132,9 @@ def session(db, person_id, session_id):
 def entries(db, person_id, session_id):
     """Read the whole ordered snapshot and verify no exercises are missing."""
     parent = session(db, person_id, session_id)
+    if db.execute("PRAGMA user_version").fetchone()[0] == 16:
+        from .native_history import read
+        return read(db,person_id,session_id,parent["status"])[1]
     rows = db.execute("SELECT * FROM workout_entries WHERE session_id=? AND person_id=? ORDER BY position",
                       (session_id, person_id)).fetchall()
     if len(rows) != parent['entry_count'] or [r['position'] for r in rows] != list(range(len(rows))):
@@ -157,6 +160,9 @@ def start(db, person_id, routine_id, zone):
     existing = active(db, person_id)
     if existing:
         return existing['id'], False
+    if db.execute("PRAGMA user_version").fetchone()[0] == 16:
+        from .native_history import snapshot
+        return snapshot(db,person_id,routine_id,zone),True
     rows = db.execute("SELECT re.*,e.name FROM routine_exercises re JOIN exercises e ON e.id=re.exercise_id "
                       "WHERE re.routine_id=? ORDER BY re.position", (routine_id,)).fetchall()
     if not rows:
@@ -229,7 +235,7 @@ def update(db, person_id, session_id, values, *, completing=False):
             for index in range(current['target_sets']):
                 db.execute('INSERT INTO workout_set_checks VALUES (?,?,?) ON CONFLICT(entry_id,set_index) DO UPDATE SET done=excluded.done',
                            (entry_id,index,int(values.get(f'done_{index}')=='yes')))
-        db.execute('UPDATE workout_entries SET actual_weight_tenths_lb=?,actual_duration_seconds=NULL,increase_next_time=? WHERE id=?',
+        db.execute('UPDATE workout_entries SET actual_weight_tenths_lb=?,increase_next_time=? WHERE id=?',
                    (result['actual_weight_tenths_lb'],result['increase_next_time'],entry_id))
         for index,row in enumerate(result['sets']):
             db.execute('UPDATE workout_sets SET status=?,actual_reps=?,actual_duration_seconds=? WHERE entry_id=? AND set_index=?',
@@ -289,6 +295,10 @@ def finish(db, person_id, session_id, values):
             validate(row,row['actual_weight_tenths_lb'],row['sets'],complete=True)
     if count_performed(rows) == 0 and values.get('confirm_all_skipped') != 'yes':
         raise AllSkipped("Confirm that you want to save an entirely skipped workout.")
+    if db.execute('PRAGMA user_version').fetchone()[0] == 16:
+        from .native_history import complete
+        complete(db,person_id,session_id,"draft")
+        return session(db,person_id,session_id)
     if db.execute('PRAGMA user_version').fetchone()[0]>=10:
         from .repetitions import encode
         for row in rows:
@@ -323,6 +333,13 @@ def discard(db, person_id, session_id, values):
     revision(parent, field(values, 'revision'))
     if values.get('confirm') != 'yes':
         raise catalog.ValidationError("Acknowledge the discard warning before choosing OK.")
+    if db.execute("PRAGMA user_version").fetchone()[0] == 16:
+        from .deletions import capability
+        with capability(db):
+            db.execute("DELETE FROM migration_evidence WHERE kind='draft' AND source_id=?",(session_id,))
+            db.execute("DELETE FROM workout_entries WHERE session_id=?",(session_id,))
+            db.execute("DELETE FROM workout_sessions WHERE id=? AND person_id=? AND status='draft'",(session_id,person_id))
+        return
     stamp = now().isoformat()
     db.execute("UPDATE workout_sessions SET status='discarded',discarded_at=?,updated_at=?,revision=revision+1 "
                "WHERE id=? AND person_id=?", (stamp, stamp, session_id, person_id))

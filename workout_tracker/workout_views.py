@@ -84,7 +84,7 @@ def page_context(person_id, session_id, message=None):
         return dict(set_values=set_values,artwork=artwork,statistics=statistics,person=owner, workout=parent, entries=rows, current=current, position=position,
                     previous=prior, last_performed=performed, completed=workouts.count_performed(rows), navigation_progress=len(rows) if parent['status']=='completed' else parent['current_position'],
                     latest_measurement=workouts.latest_measurement, display=workouts.display_measurement, performance_status=workouts.performance_status, message=message, history_enabled=db.execute('PRAGMA user_version').fetchone()[0]>=4,
-                    local_started=datetime.fromisoformat(parent['started_at']).astimezone(ZoneInfo(parent['timezone'])))
+                    local_started=datetime.fromisoformat(parent["started_at"]).astimezone(ZoneInfo(parent["timezone"])) if parent["started_at"] else None)
 
 
 @bp.post('/people/<person_id>/routines/<routine_id>/start')
@@ -134,9 +134,11 @@ def autosave(person_id, session_id):
         response = dict(entry_id=row['id'], measurement_display=workouts.display_measurement(row), revision=parent['revision'], completed=workouts.count_performed(rows), total=len(rows), navigation_progress=parent['current_position'],
                         updated_at=parent['updated_at'], current_position=parent['current_position'],
                         weight='' if row['actual_weight_tenths_lb'] is None else f"{row['actual_weight_tenths_lb'] // 10}.{row['actual_weight_tenths_lb'] % 10}",
-                        minutes='' if row['actual_duration_seconds'] is None else str(row['actual_duration_seconds'] // 60),
-                        seconds='' if row['actual_duration_seconds'] is None else str(row['actual_duration_seconds'] % 60),
                         increase=row['increase_next_time'] == 1)
+        if 'actual_duration_seconds' in row:
+            seconds=row['actual_duration_seconds']
+            response.update(minutes='' if seconds is None else str(seconds//60),
+                            seconds='' if seconds is None else str(seconds%60))
     return jsonify(response)
 
 
@@ -168,6 +170,8 @@ def discard(person_id, session_id):
     if request.method == 'POST':
         with connection(write=True) as db:
             workouts.discard(db, person_id, session_id, request.form)
+            if db.execute("PRAGMA user_version").fetchone()[0]==16:
+                return redirect(url_for('manage.dashboard',person_id=person_id),code=303)
         return redirect(url_for('workout.show', person_id=person_id, session_id=session_id), code=303)
     context = page_context(person_id, session_id)
     if context['workout']['status'] != 'draft':

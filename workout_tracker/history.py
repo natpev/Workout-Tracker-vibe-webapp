@@ -15,7 +15,11 @@ from zoneinfo import ZoneInfo
 
 from . import catalog as c, workouts as w
 from .storage import StorageError
-from . import history_index
+from . import history_index, native_history as native
+
+
+def canonical(db):
+    return db.execute("PRAGMA user_version").fetchone()[0] == 16
 
 
 def schema4(db):
@@ -75,6 +79,18 @@ def occurrence(day, clock, zone, fold=''):
 
 def original(db, person_id, identity):
     """Read one completed source and its snapshotted entries under owner checks."""
+    if canonical(db):
+        parent, rows = native.read(db,person_id,identity)
+        first = db.execute("SELECT before_json FROM workout_corrections WHERE workout_id=? AND revision=1",
+                           (identity,)).fetchone()
+        if first:
+            values = json.loads(first[0])
+            native.validate_state(parent,rows,values)
+            for row,item in zip(rows,values.pop("entries"),strict=True):
+                row.update(item)
+            parent.update(values, correction_revision=0)
+            parent["workout_time"] = native.clock(parent["occurred_at"],parent["timezone"])
+        return parent,rows
     schema4(db);c.person(db,person_id,archived=True)
     parent=db.execute("SELECT * FROM workout_sessions WHERE id=? AND person_id=? AND status='completed'",(identity,person_id)).fetchone()
     if parent:
@@ -209,8 +225,10 @@ def raw_effective(db, person_id, identity):
 
 def effective(db, person_id, identity, *, normalized_rows=None):
     """Read corrected source values, then the durable schema-15 representation."""
+    if canonical(db):
+        return native.read(db,person_id,identity)
     parent, rows = raw_effective(db, person_id, identity)
-    if db.execute("PRAGMA user_version").fetchone()[0] >= 15:
+    if db.execute("PRAGMA user_version").fetchone()[0] == 15:
         from .normalized_history import apply
         apply(db, parent, rows, normalized_rows)
     return parent, rows
@@ -218,7 +236,7 @@ def effective(db, person_id, identity, *, normalized_rows=None):
 
 def audit(db, person_id, identity):
     """Read immutable before/after values, ordered by correction sequence."""
-    original(db,person_id,identity)
+    parent, _ = original(db,person_id,identity)
     result=[dict(row, before=json.loads(row['before_json']),after=json.loads(row['after_json']))
             for row in db.execute('SELECT * FROM workout_corrections WHERE person_id=? AND workout_id=? ORDER BY revision',(person_id,identity))]
     from .basis import enabled
@@ -226,6 +244,11 @@ def audit(db, person_id, identity):
         for row in result:
             transitions=[dict(r) for r in db.execute('SELECT a.before_basis,a.after_basis,t.created_at FROM basis_assignments a JOIN basis_transitions t ON t.id=a.transition_id WHERE a.correction_id=?',(row['id'],))]
             if transitions:row['basis_transitions']=transitions
+    if canonical(db):
+        for audit_row in result:
+            for key in ("before","after"):
+                item = audit_row[key]
+                item["workout_time"] = native.clock(item["occurred_at"], parent["timezone"])
     return result
 
 
@@ -238,9 +261,11 @@ def chronology(parent):
 def all_completed(db, person_id, *, normalized=True):
     """Unify completed native/manual sources; discarded and active drafts are excluded."""
     schema4(db);c.person(db,person_id,archived=True)
+    if canonical(db):
+        return native.read(db,person_id)
     identities=[row[0] for row in db.execute("SELECT id FROM workout_sessions WHERE person_id=? AND status='completed' UNION ALL SELECT id FROM historical_workouts WHERE person_id=?",(person_id,person_id))]
     saved = None
-    if normalized and db.execute("PRAGMA user_version").fetchone()[0] >= 15:
+    if normalized and db.execute("PRAGMA user_version").fetchone()[0] == 15:
         saved = {}
         for source in ("live", "historical"):
             for result in db.execute(f"SELECT * FROM normalized_{source}_entries WHERE person_id=?", (person_id,)):
@@ -344,6 +369,8 @@ def prepare(db, person_id, routine_id, values, zone):
     """Append a fixed routine snapshot for historical review, without creating a draft."""
     schema4(db);routine=c.routine(db,person_id,routine_id)
     day,clock,stamp=occurrence(w.field(values,'workout_date'),w.field(values,'workout_time'),zone,w.field(values,'fold'))
+    if canonical(db):
+        return native.snapshot(db,person_id,routine_id,zone,(day,stamp))
     rows=[dict(row) for row in db.execute('SELECT re.*,e.name FROM routine_exercises re JOIN exercises e ON e.id=re.exercise_id WHERE re.routine_id=? ORDER BY re.position',(routine_id,))]
     if not rows: raise c.ValidationError('Choose a routine with at least one exercise.')
     if db.execute('PRAGMA user_version').fetchone()[0]>=13:
@@ -362,6 +389,11 @@ def prepare(db, person_id, routine_id, values, zone):
 def prepared(db, person_id, form_id):
     """Read an owned immutable preparation, independent of subsequent routine editing."""
     schema4(db);c.person(db,person_id,archived=True)
+    if canonical(db):
+        current = w.session(db,person_id,form_id)
+        if current["source"] != "historical":
+            raise c.MissingRecord("Historical workout not found.")
+        return native.read(db,person_id,form_id,current["status"])
     row=db.execute('SELECT * FROM historical_forms WHERE id=? AND person_id=?',(form_id,person_id)).fetchone()
     if row is None: raise c.MissingRecord('Historical form not found for this person.')
     return dict(row),json.loads(row['snapshots_json'])
@@ -403,6 +435,12 @@ def complete_historical(db, person_id, form_id, values):
     workout tables are never changed. The caller commits everything or nothing.
     """
     form,rows=prepared(db,person_id,form_id)
+    if canonical(db):
+        if form['status'] == 'completed':
+            return form_id
+        native.save_results(db, entered_measurements(rows,values))
+        native.complete(db,person_id,form_id,'preparing')
+        return form_id
     existing=db.execute('SELECT id FROM historical_workouts WHERE form_id=? AND person_id=?',(form_id,person_id)).fetchone()
     if existing: return existing[0]
     from .basis import enabled
@@ -428,7 +466,7 @@ def complete_historical(db, person_id, form_id, values):
         if row.get('capabilities') is not None:
             from .measurements import insert_sets
             insert_sets(db,stored[0],result['sets'],'historical')
-    if db.execute("PRAGMA user_version").fetchone()[0] >= 15:
+    if db.execute("PRAGMA user_version").fetchone()[0] == 15:
         from .normalized_history import refresh
         refresh(db, person_id, identity)
     return identity
@@ -436,6 +474,8 @@ def complete_historical(db, person_id, form_id, values):
 
 def validate_chain(db, person_id, identity):
     """Check one immutable snapshot through every revision before extending it."""
+    if canonical(db):
+        return native.validate_chain(db,*native.read(db,person_id,identity))
     parent, rows = original(db, person_id, identity)
     try:
         current = value_state(parent, rows)
@@ -444,7 +484,7 @@ def validate_chain(db, person_id, identity):
             if change["revision"] != index or change["before"] != current:
                 raise StorageError("Correction audit chain verification failed.")
             validate_state(parent, rows, change["after"], allow_normalized=db.execute("PRAGMA user_version").fetchone()[0]>=15)
-            if db.execute("PRAGMA user_version").fetchone()[0] >= 15:
+            if db.execute("PRAGMA user_version").fetchone()[0] == 15:
                 from .normalized_history import verify_transition
                 verify_transition(rows, current, change["after"])
             current = change["after"]
@@ -456,7 +496,7 @@ def correct(db, person_id, identity, values):
     """Append before/after values after confirmation and compare-and-swap revision."""
     validate_chain(db, person_id, identity)
     parent,rows=effective(db,person_id,identity)
-    if db.execute("PRAGMA user_version").fetchone()[0] >= 15:
+    if db.execute("PRAGMA user_version").fetchone()[0] == 15:
         from .normalized_history import verify_before_correction
         verify_before_correction(db, person_id, identity, rows)
     if values.get('confirm')!='yes':
@@ -475,13 +515,20 @@ def correct(db, person_id, identity, values):
         # unchanged. A repeated-hour fold change must retain its new UTC instant.
         stamp=parent['occurred_at']
     after=dict(workout_date=day,workout_time=clock,occurred_at=stamp,entries=entered_measurements(rows,values,db.execute('PRAGMA user_version').fetchone()[0]>=10))
+    if canonical(db):
+        after.pop("workout_time")
+        for item in after["entries"]:
+            item.pop("actual_duration_seconds",None)
+        if after == native.state(parent,rows):
+            raise c.ValidationError("No corrected values were changed.")
+        return native.revise(db,parent,rows,after)
     visible_before = dict(
         workout_date=parent["workout_date"], workout_time=parent["workout_time"],
         occurred_at=parent["occurred_at"],
         entries=[{key: row[key] for key in result} for row,result in zip(rows,after["entries"])])
     if after == visible_before:
         raise c.ValidationError("No corrected values were changed.")
-    if db.execute("PRAGMA user_version").fetchone()[0] >= 15:
+    if db.execute("PRAGMA user_version").fetchone()[0] == 15:
         from .normalized_history import correction
         _, raw_rows = raw_effective(db, person_id, identity)
         after["entries"] = [
@@ -494,7 +541,7 @@ def correct(db, person_id, identity, values):
         raise c.ValidationError('No corrected values were changed.')
     db.execute('INSERT INTO workout_corrections VALUES (?,?,?,?,?,?,?)',
                (uuid4().hex,identity,person_id,parent['correction_revision']+1,w.now().isoformat(),json_text(before),json_text(after)))
-    if db.execute("PRAGMA user_version").fetchone()[0] >= 15:
+    if db.execute("PRAGMA user_version").fetchone()[0] == 15:
         from .normalized_history import refresh
         refresh(db, person_id, identity)
     return parent['correction_revision']+1

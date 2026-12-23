@@ -84,7 +84,7 @@ def detail(person_id,workout_id):
             parent, rows = h.effective(db, person_id, workout_id)
         original_parent, original_rows = h.original(db, person_id, workout_id)
         revisions = h.audit(db, person_id, workout_id)
-        if db.execute("PRAGMA user_version").fetchone()[0] >= 15:
+        if db.execute("PRAGMA user_version").fetchone()[0] == 15:
             from .presentation import normalized_audit_display
             revisions = normalized_audit_display(original_rows, revisions)
     return render_template('history_detail.html',person=person,workout=parent,entries=rows,audit=revisions,correction_changes=correction_changes,
@@ -168,7 +168,7 @@ def review_historical(person_id,form_id):
             person=owner(db,person_id);parent,rows=h.prepared(db,person_id,form_id)
             parent['schema_version']=db.execute('PRAGMA user_version').fetchone()[0]
             if request.method=='POST':
-                existing=db.execute('SELECT id FROM historical_workouts WHERE form_id=? AND person_id=?',(form_id,person_id)).fetchone()
+                existing=parent.get('status')=='completed' if h.canonical(db) else db.execute('SELECT id FROM historical_workouts WHERE form_id=? AND person_id=?',(form_id,person_id)).fetchone()
                 errors={} if existing else forms.measurement_errors(rows,values,db.execute('PRAGMA user_version').fetchone()[0]>=10)
                 if errors:raise forms.FormErrors(errors)
                 try:identity=h.complete_historical(db,person_id,form_id,values)

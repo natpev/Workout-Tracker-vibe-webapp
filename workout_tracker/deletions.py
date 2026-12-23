@@ -54,6 +54,11 @@ def fingerprint(db, kind, identity, person_id):
 
     if version >= 15:
         names.extend(("normalized_live_entries", "normalized_historical_entries"))
+    if version == 16:
+        names = ["people","exercises","routines","routine_exercises","exercise_defaults",
+                 "exercise_icons","workout_sessions","workout_entries","workout_sets",
+                 "workout_set_checks","workout_corrections","basis_transitions",
+                 "basis_assignments","ego_lifts","ego_lift_audit","migration_evidence"]
     digest = hashlib.sha256(repr((version, kind, identity, person_id)).encode())
     for table in names:
         digest.update(table.encode())
@@ -75,7 +80,8 @@ def impact(db, kind, identity, person_id):
     owners=set();routines=set();count=0
     for re in db.execute('SELECT person_id,routine_id FROM routine_exercises WHERE exercise_id=?',(identity,)):
         owners.add(re['person_id']);routines.add(re['routine_id'])
-    for table in ('workout_entries','historical_entries'):
+    tables = ("workout_entries",) if h.canonical(db) else ("workout_entries","historical_entries")
+    for table in tables:
         rows=db.execute(f'SELECT person_id FROM {table} WHERE exercise_id=?',(identity,)).fetchall()
         count+=len(rows);owners.update(r[0] for r in rows)
     ego_count=0
@@ -123,13 +129,23 @@ def delete_exercise(db,person_id,identity,values):
     historical preparations containing the deleted identity are invalidated.
     """
     confirm(db,'exercise',identity,person_id,values)
+    if h.canonical(db):
+        from . import native_history
+        native_history.validate(db)
     with capability(db):
+        if h.canonical(db):
+            db.execute("""DELETE FROM migration_evidence WHERE kind='ego_audit' AND source_id IN
+                (SELECT a.id FROM ego_lift_audit a JOIN ego_lifts e ON e.id=a.lift_id WHERE e.exercise_id=?)""",
+                (identity,))
         if db.execute('PRAGMA user_version').fetchone()[0]>=14:
             db.execute('DELETE FROM ego_lift_audit WHERE lift_id IN (SELECT id FROM ego_lifts WHERE exercise_id=?)',(identity,))
             db.execute('DELETE FROM ego_lifts WHERE exercise_id=?',(identity,))
         routines=[r[0] for r in db.execute('SELECT DISTINCT routine_id FROM routine_exercises WHERE exercise_id=?',(identity,))]
         db.execute('DELETE FROM routine_exercises WHERE exercise_id=?',(identity,))
         for routine in routines: reorder(db,'routine_exercises','routine_id',routine)
+        if h.canonical(db):
+            from .native_deletion import remove
+            return remove(db, identity)
         for table,parent in (('workout_entries','workout_sessions'),('historical_entries','historical_workouts')):
             sessions=[r[0] for r in db.execute(f'SELECT DISTINCT session_id FROM {table} WHERE exercise_id=?',(identity,))]
             for session_id in sessions:

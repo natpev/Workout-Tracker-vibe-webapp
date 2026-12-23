@@ -132,6 +132,9 @@ def create_definition(connection, person_id, name, values=None):
     cannot leave an identity missing its required default row.
     """
     person(connection, person_id)
+    if connection.execute("PRAGMA user_version").fetchone()[0] == 16:
+        from . import native_catalog
+        return native_catalog.create(connection, person_id, name, values or {})
     from .measurements import adapt
     values=adapt(connection,values or dict(measurement_type='weight',target_sets='3',target_reps='12'))
     if connection.execute('PRAGMA user_version').fetchone()[0]>=10:
@@ -186,6 +189,9 @@ def locked_configuration(connection, identity, current, values, *, confirmed_typ
 def update_defaults(connection,person_id,identity,values,*,confirmed_type_change=False):
     """Validate and change only global defaults; existing routines stay independent."""
     current=exercise_defaults(connection,person_id,identity)
+    if connection.execute("PRAGMA user_version").fetchone()[0] == 16:
+        from . import native_catalog
+        return native_catalog.update(connection, current, values, confirmed_type_change)
     from .measurements import adapt
     values=adapt(connection,values)
     if "weight_meaning" not in values:values=dict(values,weight_meaning=current["weight_meaning"])
@@ -284,6 +290,9 @@ def require_configuration_schema(connection, configuration):
 def add_entry(connection, person_id, routine_id, values):
     """Add a configuration linked to an existing or newly created permanent exercise."""
     routine(connection, person_id, routine_id)
+    if connection.execute("PRAGMA user_version").fetchone()[0] == 16:
+        from . import native_catalog
+        return native_catalog.add(connection, person_id, routine_id, values)
     from .measurements import adapt
     exercise_id = values.get("exercise_id")
     if exercise_id and values.get("use_library_defaults")=="yes":
@@ -334,6 +343,9 @@ def entry(connection, person_id, routine_id, entry_id):
 def update_entry(connection, person_id, routine_id, entry_id, values,*,confirmed_type_change=False):
     """Edit only routine configuration; permanent exercise identity stays unchanged."""
     current=entry(connection, person_id, routine_id, entry_id)
+    if connection.execute("PRAGMA user_version").fetchone()[0] == 16:
+        from . import native_catalog
+        return native_catalog.update(connection, current, values, confirmed_type_change)
     from .measurements import adapt
     values=adapt(connection,values)
     if "weight_meaning" not in values:values=dict(values,weight_meaning=current["weight_meaning"])
@@ -399,6 +411,9 @@ def copy_routine(connection, source_person, source_id, destination_person, name)
     routine(connection, source_person, source_id)
     person(connection, destination_person)
     new_routine = create_routine(connection, destination_person, name)
+    if connection.execute("PRAGMA user_version").fetchone()[0] == 16:
+        from . import native_catalog
+        return native_catalog.copy(connection, source_id, destination_person, new_routine)
     definitions = {}
     rows = connection.execute(
         "SELECT re.*, e.name FROM routine_exercises re JOIN exercises e ON re.exercise_id=e.id "

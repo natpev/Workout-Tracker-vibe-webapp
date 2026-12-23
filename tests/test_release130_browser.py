@@ -19,7 +19,7 @@ pw = pytest.importorskip("playwright.sync_api")
 def test_normalized_progress_and_compact_workout(tmp_path, width, theme):
     root = tmp_path / "browser"
     person, _, routine, ids, _ = legacy(root)
-    migrate_storage(root, 15)
+    migrate_storage(root, 16)
     with database_session(root, write=True) as db:
         form = h.prepare(
             db, person, routine, dict(workout_date="2021-01-01", workout_time=""), "UTC"
@@ -64,20 +64,20 @@ def test_normalized_progress_and_compact_workout(tmp_path, width, theme):
             pw.expect(points).to_have_count(2)
             points.first.focus()
             pw.expect(plank.get_by_role("tooltip")).to_contain_text("1:00")
-            assert "Set 1" not in plank.get_by_role("tooltip").inner_text()
+            assert "Set 1" in plank.get_by_role("tooltip").inner_text()
             points.last.focus()
             pw.expect(plank.get_by_role("tooltip")).to_contain_text("Set 1: 1:02")
             page.goto(base + f"/people/{person}/history/{ids[0]}")
             pw.expect(
-                page.locator(".measurement").filter(has_text="Recorded duration: 1:00")
-            ).to_contain_text("Recorded duration: 1:00")
+                page.locator(".measurement").filter(has_text="Set 1: 1:00; Set 2: 1:00")
+            ).to_contain_text("Set 1: 1:00; Set 2: 1:00")
             assert "Inferred" not in page.locator("main").inner_text()
             page.get_by_role("link", name="Correct saved workout", exact=True).click()
             page.get_by_label("Set 1 reps", exact=True).fill("9")
             page.locator('[name="confirm"]').check()
             page.get_by_role("button", name="Apply correction", exact=True).click()
             pw.expect(
-                page.locator(".measurement").filter(has_text="Recorded duration: 1:00")
+                page.locator(".measurement").filter(has_text="Set 1: 1:00; Set 2: 1:00")
             ).to_have_count(1)
             pw.expect(page.locator(".audit-record")).to_contain_text(
                 "Set 1 repetitions: 12 → 9"

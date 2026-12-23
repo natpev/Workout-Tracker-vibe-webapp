@@ -30,7 +30,10 @@ def test_defaults_copies_and_personal_apply_keep_settings_independent(unified_ro
             c.update_defaults(db,a,exercise,disabled,confirmed_type_change=True)
             bad=dict(values,weight_basis='total')
             with pytest.raises(c.ValidationError,match='permanent'):c.update_defaults(db,a,exercise,bad,confirmed_type_change=True)
-            assert db.execute('SELECT basis FROM exercise_weight_basis WHERE exercise_id=?',(exercise,)).fetchone()[0]=='per_side'
+            if db.execute("PRAGMA user_version").fetchone()[0] == 16:
+                assert c.exercise_defaults(db,a,exercise)["weight_basis"]=="per_side"
+            else:
+                assert db.execute('SELECT basis FROM exercise_weight_basis WHERE exercise_id=?',(exercise,)).fetchone()[0]=='per_side'
 
 
 def test_copy_nonweighted_routine_after_shared_exercise_first_gains_permanent_basis(unified_root):

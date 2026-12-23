@@ -97,7 +97,7 @@ def chart_order(db, person, filters, completed, names):
             if db.execute("PRAGMA user_version").fetchone()[0] >= 7
             else None
         )
-        kind = row["measurement_type"] if row else "weight"
+        kind = dict(row).get("measurement_type") if row else "weight"
         axes = (
             tuple(
                 name

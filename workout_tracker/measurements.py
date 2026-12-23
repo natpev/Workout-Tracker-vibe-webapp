@@ -36,13 +36,26 @@ def mask(values):
 
 def adapt(db, values):
     """All schema-13 configuration writes use the same flex representation."""
+    if db.execute("PRAGMA user_version").fetchone()[0] == 16:
+        return dict(values, capabilities=targets(values)["capabilities"])
     if db.execute("PRAGMA user_version").fetchone()[0] < 13:
         return values
     return dict(values, measurement_type="flex", capabilities=mask(values))
 
 
 def configuration(values):
-    """Return legacy-compatible target columns for the independently enabled fields."""
+    row = targets(values)
+    meaning = str(values.get("weight_meaning", "")).strip() if row["capabilities"] & 1 else ""
+    if len(meaning) > 200:
+        raise c.ValidationError("Weight meaning must contain at most 200 characters.")
+    return ("flex", row["target_sets"], row["target_reps"], row["target_duration_seconds"],
+            row["unit"], meaning, row["notes"])
+
+
+def targets(values):
+    """Parse only explicitly selected capabilities, never infer from a name."""
+    if values.get("capabilities_form") != "yes" and values.get("capabilities") is None:
+        raise c.ValidationError("Choose at least one measurement capability.")
     caps = mask(values)
     sets = c.integer(values.get("target_sets", ""), "Sets", 1, 1000)
     notes = str(values.get("notes", "")).strip()
@@ -67,10 +80,8 @@ def configuration(values):
             raise c.ValidationError("Specify a positive target duration.")
     if caps & 1 and values.get("unit", "lb") != "lb":
         raise c.ValidationError("Weight unit must be pounds (lb).")
-    meaning = str(values.get("weight_meaning", "")).strip() if caps & 1 else ""
-    if len(meaning) > 200:
-        raise c.ValidationError("Weight meaning must contain at most 200 characters.")
-    return "flex", sets, reps, duration, "lb" if caps & 1 else None, meaning, notes
+    return dict(capabilities=caps, target_sets=sets, target_reps=reps,
+                target_duration_seconds=duration, unit="lb" if caps & 1 else None, notes=notes)
 
 
 def label(caps):
