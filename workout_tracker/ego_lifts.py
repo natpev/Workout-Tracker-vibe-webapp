@@ -54,21 +54,20 @@ def personal_records(db, person, exercise=""):
     not a winning lift. Break ties just as the full history reader does.
     """
     clause, args = _attempts(person, exercise)
-    extra = "" if h.canonical(db) else ",weight_meaning"
     return records(
         db.execute(
             f"""
         WITH ranked AS (
-            SELECT exercise_id,exercise_name,weight_basis{extra},
+            SELECT exercise_id,exercise_name,weight_basis,
                    weight_tenths_lb,repetitions,occurred_at,id,
                    row_number() OVER (
-                       PARTITION BY exercise_id,weight_basis{extra},
+                       PARTITION BY exercise_id,weight_basis,
                                     min(repetitions,11)
                        ORDER BY weight_tenths_lb DESC,repetitions DESC,
                                 occurred_at DESC,id DESC
                    ) AS best,
                    row_number() OVER (
-                       PARTITION BY exercise_id,weight_basis{extra}
+                       PARTITION BY exercise_id,weight_basis
                        ORDER BY occurred_at DESC,id DESC
                    ) AS latest
             FROM ego_lifts WHERE {clause}
@@ -204,16 +203,15 @@ def correct(db, person, identity, values):
 
 
 def records(rows):
-    """Compare only compatible exercise/basis/meaning groups; 1RM uses exact Epley fractions."""
+    """Compare only compatible exercise/basis groups; 1RM uses exact Epley fractions."""
     groups = {}
     for row in rows:
-        key = (row["exercise_id"], row["weight_basis"], dict(row).get("weight_meaning", ""))
+        key = (row["exercise_id"], row["weight_basis"])
         group = groups.setdefault(
             key,
             dict(
                 name=row["exercise_name"],
                 basis=row["weight_basis"],
-                meaning=dict(row).get("weight_meaning", ""),
                 heaviest=None,
                 estimate=None,
             ),

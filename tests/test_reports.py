@@ -91,7 +91,11 @@ def test_pdf_csv_actual_sets_statistics_and_formula_safety(unified_root):
     text = "\n".join(page.extract_text() for page in reader.pages)
     assert pdf.startswith(b"%PDF") and len(reader.pages) >= 1
     assert "Workout Summary" in text and "Detailed workouts" in text
-    assert "unknown individual status" in text and "880 lb" in text
+    assert "unknown individual status" not in text and "880 lb" in text
+    assert "legacy_exercise_duration_seconds" not in data[0]
+    assert "measurement_origin" not in data[0]
+    assert {series["axis"] for series in report["progress"]} == {"weight", "duration"}
+    assert len(report["rows"]) == report["completed_sets"] + report["skipped_sets"]
 
 
 def test_database_download_excludes_private_garmin_and_backup_restore_keeps_weights(

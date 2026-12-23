@@ -22,7 +22,7 @@
 <button name="range" value="{{ range_token }}" formaction="{{ url_for('history.export_csv',person_id=person.id) }}">Export CSV</button>
 </details></form>
 {% for chart in series %}{% set chart_index=loop.index %}{% if chart.combined and chart.kind=='weight' %}<section class="combined-progress" data-exercise-id="{{ chart.exercise_id }}"><h2>{{ chart.name }} — Weight + Duration{% if chart.meaning %} · {{ chart.meaning }}{% endif %}</h2>{% endif %}<section class="progress-series" data-kind="{{ chart.kind }}">
-<h3>{{ chart.name }} — {{ 'Weight (lb)' if chart.kind=='weight' else 'Repetitions per set' if chart.kind=='reps' else 'Time (minutes:seconds)' }}{% if chart.meaning %} · {{ chart.meaning }}{% endif %}</h3>
+<h3>{{ chart.name }} — {{ 'Weight (lb)' if chart.kind=='weight' else 'Time (minutes:seconds)' }}{% if chart.meaning %} · {{ chart.meaning }}{% endif %}</h3>
 {% if chart.weight_basis is defined and chart.weight_basis!='not_configured' %}<p>Weight Basis: {{ basis_label(chart.weight_basis) }}</p>{% endif %}
 {% if chart.highest %}<p>{{ 'Highest logged weight' if chart.kind=='weight' else 'Highest recorded repetitions in a set' if chart.kind=='reps' else 'Longest logged duration' }} in this date range: <strong>{{ chart.highest.label }}</strong> ({{ chart.highest.date }})</p>
 <svg class="progress-chart" viewBox="0 0 720 290" role="group" aria-labelledby="chart-title-{{ loop.index }}"><title id="chart-title-{{ loop.index }}">{{ chart.name }}: {{ 'pounds' if chart.kind=='weight' else 'actual repetitions' if chart.kind=='reps' else 'duration in seconds, labeled as minutes and seconds' }} by workout date. Skipped entries are not plotted.</title>

@@ -2,8 +2,9 @@
 """Local workout report calculations, detailed CSV and paginated PDF generation.
 
 Inputs are already person-owned effective snapshots. No remote calls, database
-writes or saved report files occur here. Legacy assumptions remain explicit.
+writes or saved report files occur here. Results use the same native set records as workout detail.
 """
+
 import csv
 from io import BytesIO, StringIO
 from datetime import date, timedelta
@@ -11,7 +12,7 @@ from fractions import Fraction
 from xml.sax.saxutils import escape
 from . import catalog as c, history as h, weight_statistics as stats
 from .csv_export import spreadsheet_text, weight, duration
-from .measurements import LEGACY, label
+from .measurements import label
 from .analytics import consistency
 
 COLUMNS = (
@@ -31,23 +32,19 @@ COLUMNS = (
     "set_status",
     "actual_repetitions",
     "actual_duration_seconds",
-    "legacy_exercise_duration_seconds",
     "target_sets",
     "target_repetitions",
     "target_duration_seconds",
-    "measurement_origin",
     "estimated_weight_lifted_lb",
 )
 
 
 def detailed_rows(person, workouts):
-    """One new set per row; old unknown set durations/statuses are never fabricated."""
+    """One row per set. Preserve empty actual cells and explicit zero."""
     result = []
     for parent, entries in sorted(workouts, key=lambda pair: h.chronology(pair[0])):
         for row in entries:
-            caps = row.get("capabilities")
-            legacy = caps is None
-            caps = caps or LEGACY[row["measurement_type"]]
+            caps = row["capabilities"]
             base = dict(
                 person_id=person["id"],
                 person_name=person["name"],
@@ -74,88 +71,33 @@ def detailed_rows(person, workouts):
                     if row["target_duration_seconds"] is not None
                     else ""
                 ),
-                legacy_exercise_duration_seconds=row.get("legacy_duration_seconds") or "",
             )
-            if not legacy:
-                for index, set_row in enumerate(row["sets"]):
-                    value = Fraction(0)
-                    if set_row["status"] == "completed" and caps & 1:
-                        count = set_row["actual_reps"] if caps & 2 else 1
-                        value = Fraction(
-                            row["actual_weight_tenths_lb"]
-                            * count
-                            * (2 if row["weight_basis"] == "per_side" else 1),
-                            10,
-                        )
-                    result.append(
-                        dict(
-                            base,
-                            set_index=index + 1,
-                            set_status=set_row["status"],
-                            actual_repetitions=(
-                                set_row["actual_reps"]
-                                if set_row["actual_reps"] is not None
-                                else ""
-                            ),
-                            actual_duration_seconds=(
-                                set_row["actual_duration_seconds"]
-                                if set_row["actual_duration_seconds"] is not None
-                                else ""
-                            ),
-                            measurement_origin=h.json_text(row["origins"][index]) if "origins" in row else "recorded_set",
-                            estimated_weight_lifted_lb=stats.number(value),
-                        )
-                    )
-            elif row.get("actual_reps") is not None:
-                for index, reps in enumerate(row["actual_reps"]):
+            for index, set_row in enumerate(row["sets"]):
+                value = Fraction(0)
+                if set_row["status"] == "completed" and caps & 1:
+                    count = set_row["actual_reps"] if caps & 2 else 1
                     value = Fraction(
                         row["actual_weight_tenths_lb"]
-                        * reps
+                        * count
                         * (2 if row["weight_basis"] == "per_side" else 1),
                         10,
                     )
-                    result.append(
-                        dict(
-                            base,
-                            set_index=index + 1,
-                            set_status="unknown_legacy_status",
-                            actual_repetitions=reps,
-                            actual_duration_seconds="",
-                            measurement_origin="recorded_repetitions_legacy_status_unknown",
-                            estimated_weight_lifted_lb=stats.number(value),
-                        )
-                    )
-            else:
-                skipped = (
-                    row["actual_weight_tenths_lb"] is None
-                    and row["actual_duration_seconds"] is None
-                )
                 result.append(
                     dict(
                         base,
-                        set_index="",
-                        set_status=(
-                            "skipped_exercise_legacy"
-                            if skipped
-                            else "unknown_legacy_status"
-                        ),
-                        actual_repetitions="",
-                        actual_duration_seconds="",
-                        legacy_exercise_duration_seconds=(
-                            row["actual_duration_seconds"]
-                            if row["actual_duration_seconds"] is not None
+                        set_index=index + 1,
+                        set_status=set_row["status"],
+                        actual_repetitions=(
+                            set_row["actual_reps"]
+                            if set_row["actual_reps"] is not None
                             else ""
                         ),
-                        measurement_origin=(
-                            "legacy_exercise_duration_no_set_detail"
-                            if row["actual_duration_seconds"] is not None
-                            else (
-                                "legacy_prescription_estimate"
-                                if not skipped
-                                else "legacy_skipped_exercise"
-                            )
+                        actual_duration_seconds=(
+                            set_row["actual_duration_seconds"]
+                            if set_row["actual_duration_seconds"] is not None
+                            else ""
                         ),
-                        estimated_weight_lifted_lb=stats.number(stats.entry_total(row)),
+                        estimated_weight_lifted_lb=stats.number(value),
                     )
                 )
     return result
@@ -188,23 +130,16 @@ def build(person, completed, start, end, zone):
     previous = sum((stats.workout_total(entries) for _, entries in prior), Fraction(0))
     completed_sets = sum(r["set_status"] == "completed" for r in rows)
     skipped_sets = sum(r["set_status"] == "skipped" for r in rows)
-    legacy_sets = sum(
-        row["target_sets"]
-        for _, entries in selected
-        for row in entries
-        if row.get("capabilities") is None
-    )
     records = {}
     progress = {}
     for parent, entries in sorted(selected, key=lambda pair: h.chronology(pair[0])):
         for entry in entries:
-            caps = entry.get("capabilities") or LEGACY[entry["measurement_type"]]
+            caps = entry["capabilities"]
             key = (
                 entry["exercise_id"],
                 caps,
                 entry["weight_basis"],
                 entry["unit"],
-                entry.get("weight_meaning", ""),
             )
             record = records.setdefault(
                 key,
@@ -215,7 +150,6 @@ def build(person, completed, start, end, zone):
                     weight=None,
                     reps=None,
                     duration=None,
-                    legacy_duration=None,
                 ),
             )
             measurements = []
@@ -225,47 +159,24 @@ def build(person, completed, start, end, zone):
                     value if record["weight"] is None else max(value, record["weight"])
                 )
                 measurements.append(("weight", value, "lb"))
-            if entry.get("capabilities") is not None:
-                for result in entry["sets"]:
-                    if result["status"] != "completed":
-                        continue
-                    for field, actual, unit in (
-                        ("reps", "actual_reps", "reps"),
-                        ("duration", "actual_duration_seconds", "seconds"),
-                    ):
-                        value = result[actual]
-                        if value is not None:
-                            record[field] = (
-                                value
-                                if record[field] is None
-                                else max(value, record[field])
-                            )
-                            measurements.append((field, value, unit))
-            else:
-                actual = entry.get("actual_reps")
-                if actual is not None:
-                    record["reps"] = (
-                        max(actual)
-                        if record["reps"] is None
-                        else max(max(actual), record["reps"])
-                    )
-                    measurements.extend(("reps", value, "reps") for value in actual)
-                value = entry["actual_duration_seconds"]
-                if value is not None:
-                    record["legacy_duration"] = (
-                        value
-                        if record["legacy_duration"] is None
-                        else max(value, record["legacy_duration"])
-                    )
-                    measurements.append(
-                        ("legacy_duration", value, "seconds (legacy exercise result)")
-                    )
-            overall = entry.get("legacy_duration_seconds")
-            if overall is not None:
-                record["legacy_duration"] = overall if record["legacy_duration"] is None else max(overall, record["legacy_duration"])
-                measurements.append(("legacy_duration", overall, "seconds (exercise result)"))
-            # Every enabled actual axis gets its own series; legacy durations
-            # cannot masquerade as individual-set performance.
+            completed_sets_here = [
+                item for item in entry["sets"] if item["status"] == "completed"
+            ]
+            for field, actual in (
+                ("reps", "actual_reps"),
+                ("duration", "actual_duration_seconds"),
+            ):
+                peak = max(
+                    (r[actual] for r in completed_sets_here if r[actual] is not None),
+                    default=None,
+                )
+                if peak is None:
+                    continue
+                record[field] = (
+                    peak if record[field] is None else max(record[field], peak)
+                )
+                if field == "duration":
+                    measurements.append((field, peak, "seconds"))
             for axis, value, unit in measurements:
                 series = progress.setdefault(
                     (*key, axis),
@@ -305,7 +216,6 @@ def build(person, completed, start, end, zone):
         tons=stats.tons(total),
         completed_sets=completed_sets,
         skipped_sets=skipped_sets,
-        legacy_sets=legacy_sets,
         records=list(records.values()),
         progress=list(progress.values()),
         highest_workout=stats.pounds(greatest),
@@ -315,7 +225,9 @@ def build(person, completed, start, end, zone):
         previous_count=len(prior) if prior_start else None,
         previous_total=stats.pounds(previous) if prior_start else None,
         change=(
-            "Unavailable" if prior_start is None else "Not enough data"
+            "Unavailable"
+            if prior_start is None
+            else "Not enough data"
             if previous == 0
             else stats.number((total - previous) * 100 / previous, 1) + "%"
         ),
@@ -323,7 +235,7 @@ def build(person, completed, start, end, zone):
 
 
 def csv_bytes(report):
-    """Machine-readable detailed rows retain set order, identity, units and origin labels."""
+    """Machine-readable detailed rows retain set order, identity, units and exact results."""
     stream = StringIO(newline="")
     writer = csv.writer(stream, lineterminator="\r\n")
     writer.writerow(COLUMNS)
@@ -386,19 +298,20 @@ def pdf_bytes(report):
             "Estimated total weight lifted",
             report["total_label"] + " · " + report["tons"],
         ],
-        ["Completed sets (explicitly recorded)", str(report["completed_sets"])],
-        ["Skipped sets (explicitly recorded)", str(report["skipped_sets"])],
-        ["Legacy sets with unknown individual status", str(report["legacy_sets"])],
+        ["Completed sets", str(report["completed_sets"])],
+        ["Skipped sets", str(report["skipped_sets"])],
         ["Highest estimated workout volume", report["highest_workout"]],
         [
             "Previous equal-length period",
-            f'{report["previous_start"]} through {report["previous_end"]}'
-            if report["previous_start"] else "Unavailable",
+            f"{report['previous_start']} through {report['previous_end']}"
+            if report["previous_start"]
+            else "Unavailable",
         ],
         [
             "Previous workouts / weight",
-            f'{report["previous_count"]} / {report["previous_total"]}'
-            if report["previous_start"] else "Unavailable",
+            f"{report['previous_count']} / {report['previous_total']}"
+            if report["previous_start"]
+            else "Unavailable",
         ],
         ["Change in estimated lifting volume", report["change"]],
     ]
@@ -424,7 +337,7 @@ def pdf_bytes(report):
             Spacer(1, 12),
             text("Historical interpretation", "Heading2"),
             text(
-                "Set results retain their original targets. Original exercise-level durations remain separate from individual sets. Weight Basis and corrections are applied once. One short ton is 2,000 lb."
+                "Set results retain their original targets. Weight Basis and corrections are applied once. One short ton is 2,000 lb."
             ),
         ]
     )
@@ -486,11 +399,6 @@ def pdf_bytes(report):
             values.append(
                 "Longest actual set duration: " + duration(record["duration"])
             )
-        if record["legacy_duration"] is not None:
-            values.append(
-                "Longest legacy exercise duration (no set detail): "
-                + duration(record["legacy_duration"])
-            )
         content.append(
             text(
                 record["name"]
@@ -509,9 +417,7 @@ def pdf_bytes(report):
             """Keep each progress axis in its own honest displayed units."""
             if point["axis"] == "weight":
                 return weight(value) + " lb"
-            if "duration" in point["axis"]:
-                return duration(value) + " " + point["unit"]
-            return str(value) + " reps"
+            return duration(value)
 
         content.append(
             text(
@@ -578,7 +484,7 @@ def pdf_bytes(report):
             [
                 text("Exercise"),
                 text("Set / status"),
-                text("Actual result / historical origin"),
+                text("Actual result"),
             ]
         ]
         for row in rows_by_workout[parent["id"]]:
@@ -589,12 +495,6 @@ def pdf_bytes(report):
                 actual.append(str(row["actual_repetitions"]) + " reps")
             if row["actual_duration_seconds"] != "":
                 actual.append(duration(row["actual_duration_seconds"]))
-            if row["legacy_exercise_duration_seconds"] != "":
-                actual.append(
-                    duration(row["legacy_exercise_duration_seconds"])
-                    + " legacy exercise duration"
-                )
-            actual.append(row["measurement_origin"].replace("_", " "))
             data.append(
                 [
                     text(row["exercise_name"]),

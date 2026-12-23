@@ -1,10 +1,9 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
 """History services called by routes with an existing locked SQLite connection.
 
-Completed Phase 3 records remain immutable. Historical records and correction
-revisions are appended separately; all readers apply the latest correction in
-memory. Actual occurrence and entry timestamps are distinct. Chart series use
-permanent exercise/type/unit/meaning keys and never replace NULL with zero.
+Native history reads the current results without reconstructing corrections.
+Keep the local occurrence independent of when the entry was created.
+Original values and revision images are available separately for audit.
 """
 
 from datetime import date, datetime, time, timezone
@@ -313,6 +312,8 @@ def page(db, person_id, values, number):
         db, person_id, start=start, end=end, routine=routine, exercise=exercise,
         limit=PAGE_SIZE + 1, offset=(number - 1) * PAGE_SIZE,
     ))
+    if canonical(db):
+        return native.read(db,person_id,page_ids=ids[:PAGE_SIZE]), len(ids)>PAGE_SIZE
     return [effective(db, person_id, identity) for identity in ids[:PAGE_SIZE]], len(ids) > PAGE_SIZE
 
 
@@ -352,9 +353,8 @@ def chart_series(db, person_id, values, *, completed=None):
             point['x']=130+(point['xday']-low)/(high-low or 1)*530
             point['y']=220-point['raw']/top*180
         series['line']=' '.join(f"{p['x']:.2f},{p['y']:.2f}" for p in points)
-        series['top_label']=str(top)+' reps' if series['kind']=='reps' else w.display_measurement({
-            'actual_weight_tenths_lb':top if series['kind']=='weight' else None,
-            'actual_duration_seconds':top if series['kind']=='time' else None})
+        series["top_label"] = (f"{top//10}.{top%10} lb" if series["kind"]=="weight"
+                               else f"{top//60}:{top%60:02d}")
     return list(groups.values())
 
 

@@ -77,6 +77,31 @@ def test_verified_form_counts_and_zeroes(tmp_path):
         completed = native_history.read(db, person)
         assert {p["id"] for p, _ in completed} == expected
         assert len(completed) == 30
+        # History must page by effective dates without an audit replay, source
+        # table lookup or a separate SELECT for every displayed exercise.
+        statements = []
+        db.set_trace_callback(statements.append)
+        try:
+            first, more = history.page(db, person, {}, 1)
+            second, end = history.page(db, person, {}, 2)
+        finally:
+            db.set_trace_callback(None)
+        assert more and not end
+        assert first + second == completed
+        queries = [sql.lower() for sql in statements if "select " in sql.lower()]
+        assert len(queries) == 10  # person, ordering, sessions, entries, sets per page
+        assert not any(
+            table in sql
+            for table in (
+                "workout_corrections",
+                "migration_evidence",
+                "historical_",
+                "normalized_",
+                "basis_assignments",
+                "workout_registry",
+            )
+            for sql in queries
+        )
         for parent, entries in completed:
             assert (
                 parent["occurred_at"] is None and parent["workout_date"] == "2020-01-01"
@@ -459,4 +484,125 @@ def test_migrated_deletion_projects_evidence_and_ego(tmp_path):
         assert not db.execute(
             "SELECT 1 FROM migration_evidence WHERE instr(record_json,?)", (exercise,)
         ).fetchone()
+    assert inspect_storage(root)["schema_version"] == 16
+
+
+def test_overlapping_identifiers_and_partial_draft(tmp_path):
+    """The old draft namespace can overlap the registry's manual workout IDs."""
+    from uuid import UUID
+    from workout_tracker.historical_forms import values_for_rows
+    from workout_tracker.presentation import clock
+
+    root = tmp_path / "collision"
+    initialize_storage(root)
+    migrate_storage(root, 12)
+    with database_session(root, write=True) as db:
+        person = catalog.create_person(db, "Example")
+        routine = catalog.create_routine(db, person, "Plan")
+        for i in range(2):
+            catalog.add_entry(
+                db,
+                person,
+                routine,
+                dict(
+                    name=f"Move {i}",
+                    measurement_type="weight",
+                    target_sets="2",
+                    target_reps="15",
+                    weight_basis="total",
+                ),
+            )
+        form = history.prepare(
+            db, person, routine, dict(workout_date="2020-01-01", workout_time=""), "UTC"
+        )
+        old = history.complete_historical(
+            db, person, form, dict(weight_0="40", reps_0_0="12", reps_0_1="0")
+        )
+        source = history.effective(db, person, old)[1]
+        with patch.object(
+            workouts, "uuid4", side_effect=[UUID(old), *(UUID(e["id"]) for e in source)]
+        ):
+            draft, _ = workouts.start(db, person, routine, "UTC")
+        assert old == draft
+        first, last = workouts.entries(db, person, draft)
+        workouts.update(
+            db,
+            person,
+            draft,
+            dict(
+                entry_id=first["id"],
+                revision="0",
+                current_position="1",
+                navigation_action="next",
+                weight="25",
+                reps_0="12",
+                reps_1="0",
+            ),
+        )
+        workouts.update(
+            db,
+            person,
+            draft,
+            dict(
+                entry_id=last["id"],
+                revision="1",
+                current_position="1",
+                weight="30",
+                reps_0="9",
+            ),
+        )
+    migrate_storage(root, 16)
+    with database_session(root, write=True) as db:
+        [(manual, rows)] = history.all_completed(db, person)
+        assert manual["id"] != draft and manual["occurred_at"] is None
+        assert not {r["id"] for r in rows}.intersection(e["id"] for e in source)
+        assert rows[0]["actual_weight_tenths_lb"] == 400
+        assert [s["actual_reps"] for s in rows[0]["sets"]] == [12, 0]
+        mapped = next(
+            m for m in report(root)["mappings"] if m["source"] == "historical"
+        )
+        assert mapped["old"] == old and mapped["new"] == manual["id"]
+        assert mapped["entries"] == {
+            e["id"]: r["id"] for e, r in zip(source, rows, strict=True)
+        }
+        parent = workouts.active(db, person)
+        assert (
+            parent["id"] == draft
+            and parent["revision"] == 2
+            and parent["current_position"] == 1
+        )
+        resumed = workouts.entries(db, person, draft)
+        assert [r["actual_weight_tenths_lb"] for r in resumed] == [250, 300]
+        assert [s["actual_reps"] for r in resumed for s in r["sets"]] == [
+            12,
+            0,
+            9,
+            None,
+        ]
+        assert all(s["status"] == "incomplete" for r in resumed for s in r["sets"])
+        values = values_for_rows(manual, rows, True, clock)
+        history.correct(
+            db, person, manual["id"], dict(values, weight_0="42", confirm="yes")
+        )
+        workouts.finish(
+            db,
+            person,
+            draft,
+            dict(
+                entry_id=last["id"],
+                revision="2",
+                current_position="1",
+                automatic_sets="yes",
+                weight="30",
+                reps_0="9",
+                reps_1="10",
+            ),
+        )
+        assert (
+            history.effective(db, person, manual["id"])[1][0]["actual_weight_tenths_lb"]
+            == 420
+        )
+        assert (
+            history.effective(db, person, draft)[1][0]["actual_weight_tenths_lb"] == 250
+        )
     assert inspect_storage(root)["schema_version"] == 16

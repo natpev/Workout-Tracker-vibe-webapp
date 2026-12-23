@@ -25,7 +25,7 @@
   {% for row in rows %}
     <article class="ego-history-row">
       <h3>{{ row.exercise_name }}</h3>
-      <p>{{ local_time(row.occurred_at) }} · {{ row.weight_tenths_lb//10 }}.{{ row.weight_tenths_lb%10 }} lb × {{ row.repetitions }} reps · {{ 'Per Hand / Side' if row.weight_basis=='per_side' else 'Total Weight' }}{% if row.weight_meaning %} · {{ row.weight_meaning }}{% endif %}</p>
+      <p>{{ local_time(row.occurred_at) }} · {{ row.weight_tenths_lb//10 }}.{{ row.weight_tenths_lb%10 }} lb × {{ row.repetitions }} reps · {{ 'Per Hand / Side' if row.weight_basis=='per_side' else 'Total Weight' }}</p>
       <a href="{{ url_for('ego.edit',person_id=person.id,identity=row.id,**back) }}">Correct or delete lift</a>
     </article>
   {% else %}

@@ -51,10 +51,15 @@ def check(condition, message):
         raise StorageError(message)
 
 
-def read(db, person, identity=None, status="completed"):
+def read(db, person, identity=None, status="completed", *, page_ids=None):
     """Three indexed reads even for all-time statistics. No per-entry queries."""
     params = (person, status)
     where = "s.person_id=? AND s.status=?"
+    if page_ids is not None:
+        if not page_ids:
+            return []
+        where += " AND s.id IN (" + ",".join("?" for _ in page_ids) + ")"
+        params += tuple(page_ids)
     if identity is not None:
         where += " AND s.id=?"
         params += (identity,)
@@ -97,6 +102,9 @@ def read(db, person, identity=None, status="completed"):
         )
         for row in rows:
             check(len(row["sets"]) == row["target_sets"], "Missing set.")
+    if page_ids is not None:
+        check(len(page_ids) == len(workouts_by_id), "Invalid workout page.")
+        return [workouts_by_id[key] for key in page_ids]
     if identity is not None:
         return workouts_by_id[identity]
     from .history import chronology

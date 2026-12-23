@@ -97,7 +97,7 @@ def diagnostic(label, operation):
 
 
 def seed(root, workouts_per_kind, routine_count, ego_count, days):
-    """Create real schema-14 history, corrections, artwork and audited measurements."""
+    """Create current native history, corrections, artwork and audited measurements."""
     storage.initialize_storage(root)
     migrate_storage(root, TARGET_SCHEMA_VERSION)
     with storage.database_session(root, write=True) as db:
@@ -109,7 +109,6 @@ def seed(root, workouts_per_kind, routine_count, ego_count, days):
             for j in range(2):
                 values = dict(
                     name=f"Movement {i} {j}",
-                    measurement_type="flex",
                     capabilities=3,
                     target_sets="2",
                     target_reps="15",

@@ -395,24 +395,25 @@ def test_normalized_reports_csv_and_date_correction_keep_original_time(tmp_path)
             and "1:00" in text
             and "0:45; 0:45" in text
         )
-        report = reports.build(
-            dict(c.person(db, person)),
-            h.all_completed(db, person),
-            "2020-01-01",
-            "2020-12-31",
-            "UTC",
-        )
-        plank = [r for r in report["rows"] if r["exercise_name"] == "Plank"]
-        assert plank[0]["actual_duration_seconds"] == 45
-        assert plank[0]["legacy_exercise_duration_seconds"] == 60
-        assert (
-            '"actual_duration_seconds":"prescription"' in plank[0]["measurement_origin"]
-        )
+        assert rows[1]["sets"][0]["actual_duration_seconds"]==45
+        assert rows[1]["legacy_duration_seconds"]==60
+        assert rows[1]["origins"][0]["actual_duration_seconds"]=="prescription"
         values = values_for_rows(parent, rows, True, clock)
         values.update(confirm="yes", workout_date="2020-01-09")
         h.correct(db, person, ids[0], values)
         assert h.effective(db, person, ids[0])[0]["workout_date"] == "2020-01-09"
         assert h.effective(db, person, ids[0])[1][1]["prefer_legacy_duration"] is True
+    migrate_storage(root,16)
+    with database_session(root) as db:
+        report = reports.build(dict(c.person(db,person)),h.all_completed(db,person),
+                               "2020-01-01","2020-12-31","UTC")
+        plank=[r for r in report["rows"] if r["exercise_name"]=="Plank" and r["workout_id"]==ids[0]]
+        assert [r["actual_duration_seconds"] for r in plank]==[60,60]
+        assert [r["target_duration_seconds"] for r in plank]==[45,45]
+        assert all(r["date"]=="2020-01-09" for r in plank)
+        assert "legacy_exercise_duration_seconds" not in plank[0]
+        text=wide_csv(db,person,{},[r["exercise_id"] for r in rows])
+        assert "Original Exercise Duration" not in text and "1:00; 1:00" in text
     inspect_storage(root)
 
 

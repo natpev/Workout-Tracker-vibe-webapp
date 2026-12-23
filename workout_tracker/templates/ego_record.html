@@ -6,10 +6,10 @@
 <p id="ego-error" class="field-error" role="alert">{{ error }}</p>{% endif %}
 <section class="exercise-card">
 <h2>{{ selected.name }}</h2>{% set pair=artwork %}{% include "icon_pair.html" %}
-<p>Weight Basis: {{ 'Per Hand / Side' if defaults.weight_basis=='per_side' else 'Total Weight' }}{% if defaults.weight_meaning %} · {{ defaults.weight_meaning }}{% endif %}</p>
+<p>Weight Basis: {{ 'Per Hand / Side' if defaults.weight_basis=='per_side' else 'Total Weight' }}</p>
 
 <h3>Last Ego Lift</h3>{% if rows %}
-<p>{{ rows[0].weight_tenths_lb//10 }}.{{ rows[0].weight_tenths_lb%10 }} lb × {{ rows[0].repetitions }} reps · {{ local_time(rows[0].occurred_at) }} · {{ 'Per Hand / Side' if rows[0].weight_basis=='per_side' else 'Total Weight' }}{% if rows[0].weight_meaning %} · {{ rows[0].weight_meaning }}{% endif %}</p>{% else %}
+<p>{{ rows[0].weight_tenths_lb//10 }}.{{ rows[0].weight_tenths_lb%10 }} lb × {{ rows[0].repetitions }} reps · {{ local_time(rows[0].occurred_at) }} · {{ 'Per Hand / Side' if rows[0].weight_basis=='per_side' else 'Total Weight' }}</p>{% else %}
 <p>No previous Ego Lifts recorded.</p>{% endif %}
 <form method="post">{{ security() }}<input type="hidden" name="exercise_id" value="{{ selected.id }}"><input type="hidden" name="submission" value="{{ submission }}">
 <label>Weight (lb)<input name="weight" {% if error_field=='weight' %}aria-invalid="true" aria-describedby="ego-error"{% endif %} type="text" inputmode="decimal" maxlength="100" placeholder="—" value="{{ values.get('weight','') }}" required></label>

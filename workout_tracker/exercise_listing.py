@@ -110,8 +110,6 @@ def chart_order(db, person, filters, completed, names):
             else (kind,)
         )
         for axis in axes:
-            if axis == "reps":
-                continue
             series.append(
                 dict(
                     exercise_id=identity,

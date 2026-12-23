@@ -172,3 +172,17 @@ Chromium and Docker rehearsals launched. CI backend and Docker smoke passed on
 2054ac8, before the independent verifier. Full verification remains outstanding.
 Next complete Case 19 isolation, ensure summary/export fields match native
 semantics and reconcile the outstanding regression results before release.
+
+Native reporting checkpoint. Reports, their detail export, peak duration and
+Ego personal records now use current sets and permanent basis. Paged history
+uses five SELECTs including owner validation regardless of page length. Added
+a query trace test for page order, direct reads and no audit replay. Rehearsed
+ID collisions and a partially entered draft across conversion. All 88 focused
+tests in test_native_conversion, test_reports, test_history_release120,
+test_release130 and test_release110 passed together. CI lint passed locally.
+Backend and Docker smoke passed on GitHub for b93096d, Chromium pending.
+The simultaneous local suite run yielded 979 backend passes and 20 updater
+failures with insufficient disk for the updater reserve. Docker rehearsals
+also need a dedicated rerun. Keep the real free-space check and run suites
+separately with their own temporary directories. Next retire remaining old
+presentation and service logic (Case 19), then verify the final release gates.
