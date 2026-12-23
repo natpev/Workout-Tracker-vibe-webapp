@@ -1,5 +1,5 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
-"""Real Chromium mobile/desktop interactions with schema-14 disposable storage only."""
+"""Real Chromium mobile/desktop interactions with schema-16 disposable storage only."""
 import pytest
 from workout_tracker import catalog as c, ego_lifts as e, workouts as w
 from workout_tracker.storage import database_session
@@ -11,6 +11,8 @@ pw = pytest.importorskip("playwright.sync_api")
 @pytest.fixture
 def unified_root(root110):
     """Reuse the existing app/browser fixture with the new candidate-migrated schema."""
+    from workout_tracker.migrations import migrate_storage
+    migrate_storage(root110, 16)
     return root110
 
 

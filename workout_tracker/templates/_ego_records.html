@@ -6,13 +6,13 @@
   {% for group in records %}
     <div class="ego-record">
       <h3>{{ group.name }}</h3>
-      <p class="muted">{{ 'Per Hand / Side' if group.basis=='per_side' else 'Total Weight' }}{% if group.meaning %} · {{ group.meaning }}{% endif %}</p>
+      <p class="muted">{{ 'Per Hand / Side' if group.basis=='per_side' else 'Total Weight' }}</p>
       <p>Heaviest successful lift: {{ group.heaviest.weight_tenths_lb//10 }}.{{ group.heaviest.weight_tenths_lb%10 }} lb × {{ group.heaviest.repetitions }} reps</p>
       {% if group.estimate is not none %}
         <p>Estimated 1RM: {{ '%.1f'|format(group.estimate) }} lb</p>
       {% endif %}
     </div>
   {% endfor %}
-  <p class="input-hint">Epley estimate for 1–10 reps only. A single repetition uses the actual weight. Different weight meanings are kept separate.</p>
+  <p class="input-hint">Epley estimate for 1–10 reps only. A single repetition uses the actual weight. Records are grouped by exercise and Weight Basis.</p>
 </section>
 {% endif %}

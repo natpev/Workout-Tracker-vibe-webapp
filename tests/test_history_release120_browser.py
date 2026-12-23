@@ -1,5 +1,5 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
-"""Exercise overlapping points in a real, disposable schema-14 Chromium session."""
+"""Exercise overlapping points in a real, disposable schema-16 Chromium session."""
 
 import pytest
 from workout_tracker import catalog as c, history as h
@@ -28,12 +28,7 @@ def test_coincident_set_tooltips(release_page):
             ),
         )
         exercise = c.entry(db, x["person"], routine, item)["exercise_id"]
-        # Simulate the retained text from pre-basis configurations. Current
-        # new exercises deliberately have no free-form meaning field.
-        db.execute(
-            "UPDATE routine_exercises SET weight_meaning=? WHERE id=?",
-            ("Each handle", item),
-        )
+        assert "weight_meaning" not in c.entry(db, x["person"], routine, item).keys()
         form = h.prepare(
             db,
             x["person"],
@@ -62,7 +57,7 @@ def test_coincident_set_tooltips(release_page):
     points = chart.locator(".chart-point")
     tip = chart.get_by_role("tooltip")
     points.first.focus()
-    for text in ("2020-01-02", "42.0 lb", "Each handle", "Per Hand / Side"):
+    for text in ("2020-01-02", "42.0 lb", "Keyboard tests", "Per Hand / Side"):
         pw.expect(tip).to_contain_text(text)
     page.keyboard.press("Tab")
     pw.expect(tip).to_contain_text("42.0 lb")
