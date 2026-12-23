@@ -189,9 +189,9 @@ def validate(db):
              (r.weight_basis!='not_configured' AND r.weight_basis!=d.weight_basis)""").fetchone(),
             "Permanent weight basis mismatch.",
         )
-        for kind, key, raw, checksum in db.execute("SELECT * FROM migration_evidence"):
-            check(checksum == digest([kind, key, raw]), "Invalid migration evidence.")
-            json.loads(raw)
+        from .native_audit import verify
+
+        verify(db)
         for (person,) in db.execute("SELECT id FROM people"):
             for status in ("completed", "draft", "preparing"):
                 for parent, entries in read(db, person, status=status):
@@ -206,6 +206,21 @@ def validate(db):
                                 datetime.fromisoformat(parent[key]).tzinfo,
                                 "Invalid workout timestamp.",
                             )
+                    from .history import parse_date
+
+                    zone = ZoneInfo(parent["timezone"])
+                    day = parse_date(parent["workout_date"])
+                    if parent["occurred_at"] is not None:
+                        occurred = datetime.fromisoformat(parent["occurred_at"])
+                        check(
+                            occurred.tzinfo and occurred.astimezone(zone).date() == day,
+                            "Invalid local date.",
+                        )
+                    if status == "draft":
+                        check(
+                            parent["occurred_at"] == parent["started_at"],
+                            "Invalid draft start.",
+                        )
                     if status == "completed":
                         validate_chain(db, parent, entries)
                     else:
@@ -225,43 +240,6 @@ def validate(db):
               ON c.entry_id=e.id WHERE e.capabilities!=1 OR c.set_index>=e.target_sets""").fetchone(),
             "Invalid draft check.",
         )
-        for event in db.execute("SELECT * FROM basis_transitions"):
-            check(
-                sha256(event["payload_json"].encode()).hexdigest()
-                == event["payload_hash"],
-                "Weight Basis payload mismatch.",
-            )
-            assignments = list(
-                db.execute(
-                    """SELECT a.*, c.workout_id AS corrected, c.corrected_at,
-                c.before_json,c.after_json FROM basis_assignments a JOIN workout_corrections c
-                ON c.id=a.correction_id WHERE a.transition_id=?""",
-                    (event["id"],),
-                )
-            )
-            check(
-                len(assignments) == len(json.loads(event["effects_json"])),
-                "Missing basis assignments.",
-            )
-            for a in assignments:
-                check(
-                    a["workout_id"] == a["corrected"]
-                    and a["person_id"] == event["person_id"]
-                    and a["exercise_id"] == event["exercise_id"]
-                    and a["after_basis"] == event["new_basis"]
-                    and a["corrected_at"] == event["created_at"],
-                    "Basis association mismatch.",
-                )
-                for phase in ("before", "after"):
-                    values = json.loads(a[phase + "_json"])["entries"]
-                    check(
-                        any(
-                            e["id"] == a["entry_id"]
-                            and e["actual_weight_tenths_lb"] == a[phase + "_weight"]
-                            for e in values
-                        ),
-                        "Basis correction mismatch.",
-                    )
     except (
         ValueError,
         TypeError,

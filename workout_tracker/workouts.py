@@ -335,8 +335,14 @@ def discard(db, person_id, session_id, values):
         raise catalog.ValidationError("Acknowledge the discard warning before choosing OK.")
     if db.execute("PRAGMA user_version").fetchone()[0] == 16:
         from .deletions import capability
+        from .native_audit import verify, after_deletion
         with capability(db):
+            archived = db.execute("SELECT 1 FROM migration_evidence WHERE kind='draft' AND source_id=?", (session_id,)).fetchone()
+            if archived:
+                verify(db)
             db.execute("DELETE FROM migration_evidence WHERE kind='draft' AND source_id=?",(session_id,))
+            if archived:
+                after_deletion(db)
             db.execute("DELETE FROM workout_entries WHERE session_id=?",(session_id,))
             db.execute("DELETE FROM workout_sessions WHERE id=? AND person_id=? AND status='draft'",(session_id,person_id))
         return

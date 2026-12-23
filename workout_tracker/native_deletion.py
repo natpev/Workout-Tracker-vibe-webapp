@@ -132,4 +132,7 @@ def remove(db, exercise):
     native.check(
         not db.execute("PRAGMA foreign_key_check").fetchone(), "Orphans after deletion."
     )
+    from .native_audit import after_deletion
+
+    after_deletion(db)
     native.validate(db)

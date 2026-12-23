@@ -353,3 +353,110 @@ def test_approved_scale_rehearsal(tmp_path):
         )
         assert len(history.all_completed(db, owner)) == 37
     assert inspect_storage(root)["schema_version"] == 16
+
+
+@pytest.mark.parametrize("fault", ["sets", "evidence", "activation", "ddl"])
+def test_independent_checks_and_recovery(tmp_path, fault):
+    """Catch a wrong plan, missing evidence, an intermediate edit or failed final publication."""
+    from workout_tracker import native_conversion, migration_report, migrations
+
+    root = tmp_path / "fault"
+    legacy(root)
+    migrate_storage(root, 15)
+    source = selected(root)
+    original = source.read_bytes()
+    project = native_conversion.project
+    publish = migration_report.publish
+    upgrade = migrations._upgrade_candidate
+
+    def bad_plan(db, ledger):
+        tables = project(db, ledger)
+        if fault == "sets":
+            rows = tables["workout_sets"]
+            next(s for s in rows if s["actual_reps"] == 0)["actual_reps"] = 12
+        if fault == "evidence":
+            tables["migration_evidence"].pop(0)
+        return tables
+
+    def bad_publish(root, token, details, outcome):
+        if outcome == "activated":
+            raise OSError("sensitive detail")
+        return publish(root, token, details, outcome)
+
+    def bad_schema(db, version):
+        upgrade(db, version)
+        db.execute("CREATE TABLE unauthorized(value)")
+        db.commit()
+
+    with (
+        patch.object(native_conversion, "project", side_effect=bad_plan),
+        patch.object(
+            migration_report,
+            "publish",
+            side_effect=bad_publish if fault == "activation" else publish,
+        ),
+        patch.object(
+            migrations,
+            "_upgrade_candidate",
+            side_effect=bad_schema if fault == "ddl" else upgrade,
+        ),
+        pytest.raises(StorageError),
+    ):
+        migrate_storage(root, 16)
+    result = report(root)
+    assert result["source_unchanged"] and result["outcome"] == "failed"
+    assert result["selection_restored"] == (fault == "activation")
+    assert "sensitive detail" not in json.dumps(result)
+    assert result["discrepancies"] and result["stage"] in result["discrepancies"][0]
+    assert selected(root) == source and source.read_bytes() == original
+    assert inspect_storage(root)["schema_version"] == 15
+    assert migrate_storage(root, 16)["changed"]
+
+
+def test_native_evidence_cannot_disappear(tmp_path):
+    """A missing, formerly valid ledger row cannot be hidden by checking only remaining hashes."""
+    from workout_tracker.deletions import capability
+
+    root = tmp_path / "missing"
+    legacy(root)
+    migrate_storage(root, 16)
+    with database_session(root, write=True) as db, capability(db):
+        db.execute("DELETE FROM migration_evidence WHERE kind='session'")
+    with pytest.raises(StorageError):
+        inspect_storage(root)
+
+
+def test_migrated_deletion_projects_evidence_and_ego(tmp_path):
+    from workout_tracker import deletions, ego_lifts
+    from test_phase8_deletion import approval
+
+    root = tmp_path / "delete"
+    person, _, _, ids, _ = legacy(root)
+    migrate_storage(root, 15)
+    with database_session(root, write=True) as db:
+        exercise = history.effective(db, person, ids[0])[1][0]["exercise_id"]
+        ego_lifts.save(
+            db,
+            person,
+            exercise,
+            dict(weight="50", repetitions="2", submission_id=uuid4().hex),
+        )
+    migrate_storage(root, 16)
+    with database_session(root, write=True) as db:
+        other = ego_lifts.save(
+            db,
+            person,
+            exercise,
+            dict(weight="40", repetitions="3", submission_id=uuid4().hex),
+        )
+        assert ego_lifts.record(db, person, other)["weight_tenths_lb"] == 400
+        assert len(ego_lifts.personal_records(db, person)) == 1
+        deletions.delete_exercise(
+            db, person, exercise, approval(db, "exercise", exercise, person)
+        )
+        assert not ego_lifts.history(db, person)
+        assert len(history.effective(db, person, ids[0])[1]) == 2
+        assert not db.execute(
+            "SELECT 1 FROM migration_evidence WHERE instr(record_json,?)", (exercise,)
+        ).fetchone()
+    assert inspect_storage(root)["schema_version"] == 16

@@ -119,11 +119,9 @@ def project(db, report):
     )
 
     def evidence(kind, key, value):
-        raw = history.json_text(value)
-        digest = sha256(history.json_text([kind, key, raw]).encode()).hexdigest()
-        tables["migration_evidence"].append(
-            dict(kind=kind, source_id=key, record_json=raw, digest=digest)
-        )
+        from .native_audit import record
+
+        tables["migration_evidence"].append(record(kind, key, value))
 
     for name in UNCHANGED:
         tables[name] = [dict(row) for row in db.execute(f"SELECT * FROM {name}")]
@@ -348,6 +346,17 @@ def project(db, report):
         == source["normalized_historical_entries"] + source["normalized_live_entries"],
         "Unaccounted workout, entry or revision.",
     )
+    from .native_audit import inventory
+
+    evidence(
+        "inventory",
+        "16",
+        inventory(
+            tables["migration_evidence"],
+            tables["basis_transitions"],
+            tables["basis_assignments"],
+        ),
+    )
     return tables
 
 
@@ -371,9 +380,16 @@ def upgrade(db, report):
         db.execute("PRAGMA user_version").fetchone()[0] == 15, "Expected schema 15."
     )
     db.row_factory = None
+    from .storage import _check_schema
+    from .conversion_checks import compare
+
+    _check_schema(db, report["storage_id"], "schema-15-intermediate")
     _verify_contents(db, 15)
     protected = protection.capture(db)
     tables = project(db, report)
+    report["stage"] = "independent source comparison"
+    compare(db, tables, report)
+    report["stage"] = "candidate rebuild and cell comparison"
     allowed = {}
     for (table, key), values in protected.items():
         if "weight_meaning" in values:

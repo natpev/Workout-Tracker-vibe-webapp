@@ -27,6 +27,8 @@ def _digest(path):
 
 def _upgrade_candidate(connection, target_version=2):
     """Add the requested known schema only to a copied candidate in one transaction."""
+    if target_version > 15:
+        raise StorageError("Native conversion requires a verified schema 15 intermediate.")
     connection.execute("PRAGMA foreign_keys=" + ("OFF" if target_version >= 5 else "ON"))
     connection.execute("PRAGMA synchronous=FULL")
     connection.execute("BEGIN IMMEDIATE")
@@ -169,11 +171,13 @@ def _migrate_storage(value, target_version=2):
                 report.update(source_schema=source["schema_version"], storage_id=source["storage_id"],
                               original=original.name, candidate=candidate_name, source_sha256=original_hash)
                 report["checks"].append("Source identity, exact schema, integrity, ownership and audits")
+                report["stage"] = "pre-update backup"
                 backup = maintenance.backup_locked(root, operations.read_state(root), uuid4().hex)
                 if backup["status"] != "verified":
                     raise StorageError("Pre-migration backup failed verification.")
                 report.update(backup_id=backup["id"], backup_sha256=backup["sha256"])
                 report["checks"].append("Pre-migration SQLite backup verified")
+                report["stage"] = "candidate copy and historical upgrades"
                 migration_report.publish(root, token, report, "preparing")
             with candidate.open("xb"):
                 candidate.chmod(0o600)
@@ -283,8 +287,10 @@ def _migrate_storage(value, target_version=2):
                         raise StorageError("New tables are unexpectedly nonempty.")
                 if report is not None:
                     report["checks"].append("Original cells and configuration through schema 15")
+                    report["stage"] = "native projection"
                     projection = native_conversion.upgrade(target_connection, report)
                     report["checks"].append("Native data and configuration compared")
+                    report["stage"] = "on-disk verification"
             finally:
                 if target_connection is not None:
                     target_connection.close()
@@ -305,6 +311,7 @@ def _migrate_storage(value, target_version=2):
                     migration_report.results(report, native_conversion.counts(verified))
                 report["checks"].append("On-disk values, exact DDL, integrity, foreign keys and audit chains")
                 report["candidate_sha256"] = _digest(candidate)
+                report["stage"] = "source preservation"
             if _digest(original) != original_hash or json.loads(active.read_text()) != original_selection:
                 raise StorageError("Original storage changed during maintenance; activation refused.")
             # Session signing material is created only by explicit maintenance,
@@ -319,6 +326,7 @@ def _migrate_storage(value, target_version=2):
             load_signing_key(root)
             if report is not None:
                 report["checks"].append("Original file digest and active selection unchanged")
+                report["stage"] = "durable activation"
                 migration_report.publish(root, token, report, "validated")
             os.link(active, archive)
             _sync_directory(root / "archives")
@@ -341,7 +349,10 @@ def _migrate_storage(value, target_version=2):
                 except OSError as rollback_error:
                     raise StorageError("Activation durability is uncertain; stop and inspect both preserved databases.") from rollback_error
             if report is not None:
-                report["discrepancies"].append(type(error).__name__ + " during " + report["outcome"])
+                # No raw exception, payload or filesystem path belongs in a permanent report.
+                report["discrepancies"].append(type(error).__name__ + " during " + report["stage"])
+                report["selection_restored"] = switched
+                report["source_unchanged"] = original.is_file() and _digest(original) == original_hash
                 migration_report.publish(root, token, report, "failed")
             raise StorageError("Migration failed; original selection retained and candidate preserved for inspection. " + (str(error) if isinstance(error, StorageError) else "")) from error
         return {"changed": True, "schema_version": target_version}

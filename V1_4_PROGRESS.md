@@ -147,3 +147,18 @@ tests to check the active storage model. The earlier high-precision Garmin
 import fixture specifically needs schema 13. Its file passed all 65 tests.
 Rerun the full suite on final code. GitHub checks for d0626d9 passed all
 three branch jobs. Release metadata, full Docker, docs and final gates pending.
+
+Case 20 verification checkpoint. The independent source comparison uses the
+persisted schema-15 results, draft NULLs, original dates, per-form snapshot
+lengths and revision associations before rebuilding anything. A second pass
+compares actual disk cells against the plan. Full verification now binds the
+evidence inventory, closed basis transitions and assignments, checks ordered
+effects against original IDs, and verifies the final materialized basis.
+Deletion of a reviewed exercise and discard of a migrated draft reconcile the
+inventory under the existing capability. Failure reports name the stage and
+whether the manifest needed rollback, without serializing exceptions.
+11 synthetic migration tests passed, including projection faults, changed DDL,
+lost evidence, failed final report publication, retry and mixed Ego deletion.
+The initial expanded backend run finished with 985 passes and the eight known
+old-schema test failures discussed above. Await a full run after their fixes.
+Next verify collision/partial draft cases and retire runtime compatibility.
