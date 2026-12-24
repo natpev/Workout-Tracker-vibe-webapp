@@ -208,3 +208,15 @@ continues to access native sets directly. 79 local tests passed across native
 conversion, schema 15 history, combined measurements and chronology. The
 older web pathways and old-schema fixtures still need further separation.
 Next independently compare source ledger payloads and non-workout records.
+
+Independent migration verification checkpoint. All 16 conversion tests pass.
+A separate synthetic source contains 225 assignment events linked to 225
+corrections and seven later ordinary revisions (232 revisions total). The
+converted readings were 20 lb after the single archived 40 → 20 lb conversion
+or 22.5 lb after a later correction. Verified 225 distinct workouts, ownership,
+external source bytes and post-activation full validation. This is independent
+of the 36-session fixture and does not describe an inspection of owner data.
+The pre-rebuild comparison now independently checks copied tables, Ego,
+original forms, evidence, basis links, draft checkboxes and provenance, with
+negative tests for a changed routine and internally rehashed incorrect evidence.
+Next port resumed timed draft UI coverage to native set inputs.

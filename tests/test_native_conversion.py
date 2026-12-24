@@ -380,7 +380,9 @@ def test_approved_scale_rehearsal(tmp_path):
     assert inspect_storage(root)["schema_version"] == 16
 
 
-@pytest.mark.parametrize("fault", ["sets", "evidence", "activation", "ddl"])
+@pytest.mark.parametrize(
+    "fault", ["sets", "evidence", "activation", "ddl", "routine", "lineage", "original"]
+)
 def test_independent_checks_and_recovery(tmp_path, fault):
     """Catch a wrong plan, missing evidence, an intermediate edit or failed final publication."""
     from workout_tracker import native_conversion, migration_report, migrations
@@ -399,6 +401,33 @@ def test_independent_checks_and_recovery(tmp_path, fault):
         if fault == "sets":
             rows = tables["workout_sets"]
             next(s for s in rows if s["actual_reps"] == 0)["actual_reps"] = 12
+        if fault == "routine":
+            tables["routines"][0]["name"] = "Unexpected edit"
+        if fault in ("lineage", "original"):
+            # A projector could compute valid checksums for the wrong evidence.
+            # Compare against the source, independently of any such checksums.
+            from workout_tracker.native_audit import record, inventory
+
+            ledger_rows = tables["migration_evidence"]
+            session = next(r for r in ledger_rows if r["kind"] == "session")
+            data = json.loads(session["record_json"])
+            if fault == "lineage":
+                data["origins"] = {}
+            else:
+                data["entries"][0]["notes"] = "Unexpected edit"
+            session.update(record("session", session["source_id"], data))
+            manifest = next(r for r in ledger_rows if r["kind"] == "inventory")
+            manifest.update(
+                record(
+                    "inventory",
+                    "16",
+                    inventory(
+                        ledger_rows,
+                        tables["basis_transitions"],
+                        tables["basis_assignments"],
+                    ),
+                )
+            )
         if fault == "evidence":
             tables["migration_evidence"].pop(0)
         return tables
@@ -605,4 +634,118 @@ def test_overlapping_identifiers_and_partial_draft(tmp_path):
         assert (
             history.effective(db, person, draft)[1][0]["actual_weight_tenths_lb"] == 250
         )
+    assert inspect_storage(root)["schema_version"] == 16
+
+
+def test_assignment_and_revision_scale(tmp_path):
+    """Independent synthetic scale test, with explicit schema-9 audit images.
+
+    Only this disposable source gets synthetic archived events. Every assigned
+    value was halved once, with seven subsequent ordinary corrections.
+    """
+    from workout_tracker import archive_history, basis
+    from test_history import manual, correction_payload
+
+    root = tmp_path / "revisions"
+    initialize_storage(root)
+    migrate_storage(root, 9)
+    with database_session(root, write=True) as db:
+        person = catalog.create_person(db, "Example")
+        routine = catalog.create_routine(db, person, "Strength")
+        config = dict(
+            name="Lift",
+            measurement_type="weight",
+            weight_basis="total",
+            target_sets="2",
+            target_reps="15",
+        )
+        item = catalog.add_entry(db, person, routine, config)
+        exercise = catalog.entry(db, person, routine, item)["exercise_id"]
+        ids = [
+            manual(db, person, routine, "2020-02-29", weight_0="40")[0]
+            for _ in range(225)
+        ]
+        transition = uuid4().hex
+        stamp = workouts.now().isoformat()
+        effects = []
+        for identity in ids:
+            before = archive_history.value_state(
+                *archive_history.original(db, person, identity)
+            )
+            (entry,) = before["entries"]
+            assert entry["actual_weight_tenths_lb"] == 400
+            after = dict(before, entries=[dict(entry, actual_weight_tenths_lb=200)])
+            change = uuid4().hex
+            db.execute(
+                "INSERT INTO workout_corrections VALUES (?,?,?,?,?,?,?)",
+                (
+                    change,
+                    identity,
+                    person,
+                    1,
+                    stamp,
+                    history.json_text(before),
+                    history.json_text(after),
+                ),
+            )
+            effects.append(
+                dict(
+                    workout_id=identity,
+                    entry_id=entry["id"],
+                    before_basis="total",
+                    after_basis="per_side",
+                    before_weight=400,
+                    after_weight=200,
+                    correction_id=change,
+                )
+            )
+        payload = basis.audit_payload(dict(config, weight_basis="per_side"))
+        db.execute(
+            "INSERT INTO basis_transitions VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (
+                transition,
+                person,
+                exercise,
+                1,
+                "not_configured",
+                "per_side",
+                stamp,
+                history.json_text(payload),
+                basis.digest(payload),
+                history.json_text(effects),
+            ),
+        )
+        db.executemany(
+            """INSERT INTO basis_assignments VALUES (
+                :event,:workout_id,:person,:exercise,:entry_id,:before_basis,:after_basis,
+                :before_weight,:after_weight,:correction_id)""",
+            [
+                dict(e, event=transition, person=person, exercise=exercise)
+                for e in effects
+            ],
+        )
+        for identity in ids[:7]:
+            history.correct(
+                db,
+                person,
+                identity,
+                correction_payload(db, person, identity, weight_0="22.5"),
+            )
+    migrate_storage(root, 15)
+    source = selected(root)
+    intact = source.read_bytes()
+    migrate_storage(root, 16)
+    assert source.read_bytes() == intact
+    cases = report(root)["cases"]
+    assert cases["7"]["converted_revisions"] == 232
+    assert cases["8"]["preserved_assignments"] == 225
+    with database_session(root) as db:
+        completed = native_history.read(db, person)
+        assert len(completed) == 225
+        for parent, rows in completed:
+            amended = parent["id"] in ids[:7]
+            assert parent["correction_revision"] == (2 if amended else 1)
+            assert rows[0]["weight_basis"] == "per_side"
+            assert rows[0]["actual_weight_tenths_lb"] == (225 if amended else 200)
+            assert [s["actual_reps"] for s in rows[0]["sets"]] == [15, 15]
     assert inspect_storage(root)["schema_version"] == 16
