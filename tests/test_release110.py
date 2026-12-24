@@ -60,9 +60,9 @@ def fields(db, person, sid, **extra):
 
 
 @pytest.mark.parametrize("caps", range(1, 8))
-def test_automatic_all_capabilities_zero_skips_and_nulls(root110, caps):
+def test_automatic_all_capabilities_zero_skips_and_nulls(native_root, caps):
     """Only measured/Done sets count; untouched blanks become NULL skips on completion."""
-    with database_session(root110, write=True) as db:
+    with database_session(native_root, write=True) as db:
         person, routine, _ = setup(db, caps)
         sid, _ = w.start(db, person, routine, "UTC")
         raw = dict(weight="0" if caps & 1 else "", increase="1")
@@ -87,15 +87,15 @@ def test_automatic_all_capabilities_zero_skips_and_nulls(root110, caps):
         )
         assert rows[0]["actual_weight_tenths_lb"] == (0 if caps & 1 else None)
         assert w.count_performed(rows) == 1
-        logical_check_connection(db, 14)
+        logical_check_connection(db, 16)
 
 
 @pytest.mark.parametrize("caps", [1, 3, 5, 6, 7])
 def test_partial_sets_rejected_and_drafts_resume_without_false_completion(
-    root110, caps
+    native_root, caps
 ):
     """Partial inputs/Done are durable, but cannot silently become a completed/skipped set."""
-    with database_session(root110, write=True) as db:
+    with database_session(native_root, write=True) as db:
         person, routine, _ = setup(db, caps)
         sid, _ = w.start(db, person, routine, "UTC")
         raw = (
@@ -106,9 +106,9 @@ def test_partial_sets_rejected_and_drafts_resume_without_false_completion(
         w.update(db, person, sid, fields(db, person, sid, **raw))
         assert w.entries(db, person, sid)[0]["sets"][0]["status"] == "incomplete"
     with pytest.raises(c.ValidationError):
-        with database_session(root110, write=True) as db:
+        with database_session(native_root, write=True) as db:
             w.finish(db, person, sid, fields(db, person, sid, **raw))
-    with database_session(root110) as db:
+    with database_session(native_root) as db:
         assert w.session(db, person, sid)["status"] == "draft"
         assert w.entries(db, person, sid)[0]["sets"][0]["status"] == "incomplete"
         if caps == 1:
@@ -116,17 +116,17 @@ def test_partial_sets_rejected_and_drafts_resume_without_false_completion(
 
 
 @pytest.mark.parametrize("caps", [1, 3, 5, 7])
-def test_shared_weight_without_performed_sets_is_not_a_lift(root110, caps):
+def test_shared_weight_without_performed_sets_is_not_a_lift(native_root, caps):
     """A typed weight alone cannot count; all-skipped confirmation still gates the transaction."""
-    with database_session(root110, write=True) as db:
+    with database_session(native_root, write=True) as db:
         person, routine, _ = setup(db, caps)
         sid, _ = w.start(db, person, routine, "UTC")
     with pytest.raises(w.AllSkipped):
-        with database_session(root110, write=True) as db:
+        with database_session(native_root, write=True) as db:
             w.finish(
                 db, person, sid, fields(db, person, sid, weight="40", increase="1")
             )
-    with database_session(root110, write=True) as db:
+    with database_session(native_root, write=True) as db:
         w.finish(
             db,
             person,
@@ -140,12 +140,12 @@ def test_shared_weight_without_performed_sets_is_not_a_lift(root110, caps):
             row["actual_weight_tenths_lb"] is None and row["increase_next_time"] is None
         )
         assert w.count_performed([row]) == 0
-        logical_check_connection(db, 14)
+        logical_check_connection(db, 16)
 
 
-def test_next_back_checkpoint_does_not_require_populated_sets(root110):
+def test_next_back_checkpoint_does_not_require_populated_sets(native_root):
     """Next can acknowledge blank sets, but only Finish gives them skipped status."""
-    with database_session(root110, write=True) as db:
+    with database_session(native_root, write=True) as db:
         person, routine, _ = setup(db)
         c.add_entry(
             db,
@@ -360,9 +360,9 @@ def test_garmin_rounds_once_from_source_half_up(pounds, expected):
     assert g.decoded_weights(raw)[0]["weight_milli_lb"] == expected
 
 
-def test_ego_identity_idempotence_person_isolation_corrections_and_records(root110):
+def test_ego_identity_idempotence_person_isolation_corrections_and_records(native_root):
     """Attempts/audits are independent from normal workouts, totals, defaults and other people."""
-    with database_session(root110, write=True) as db:
+    with database_session(native_root, write=True) as db:
         person, routine, exercise = setup(db)
         other = c.create_person(db, "Other")
         protected = capture(db)
@@ -400,15 +400,15 @@ def test_ego_identity_idempotence_person_isolation_corrections_and_records(root1
         )
         assert not e.history(db, person, exercise)
         assert db.execute("SELECT count(*) FROM ego_lift_audit").fetchone()[0] == 3
-        logical_check_connection(db, 14)
+        logical_check_connection(db, 16)
 
 
 @pytest.mark.parametrize(
     "weight,reps", [("", 1), ("-1", 1), ("x", 1), ("40", 0), ("40", "1.5"), ("40", "")]
 )
-def test_ego_invalid_attempts_never_write(root110, weight, reps):
+def test_ego_invalid_attempts_never_write(native_root, weight, reps):
     """No empty, negative or malformed attempt becomes a zero lift."""
-    with database_session(root110, write=True) as db:
+    with database_session(native_root, write=True) as db:
         person, routine, exercise = setup(db)
         with pytest.raises(c.ValidationError):
             e.save(
@@ -420,9 +420,9 @@ def test_ego_invalid_attempts_never_write(root110, weight, reps):
         assert e.history(db, person) == []
 
 
-def test_ego_backup_restore_and_restart_persists_records(root110):
+def test_ego_backup_restore_and_restart_persists_records(native_root):
     """Normal verified backups include Ego records and audits, without any special backup path."""
-    with database_session(root110, write=True) as db:
+    with database_session(native_root, write=True) as db:
         person, routine, exercise = setup(db)
         identity = e.save(
             db,
@@ -430,28 +430,28 @@ def test_ego_backup_restore_and_restart_persists_records(root110):
             exercise,
             dict(weight="0", repetitions="3", submission_id=uuid4().hex),
         )
-    result = backup(root110, uuid4().hex)
+    result = backup(native_root, uuid4().hex)
     assert result["status"] == "verified"
-    with database_session(root110, write=True) as db:
+    with database_session(native_root, write=True) as db:
         e.correct(
             db,
             person,
             identity,
             dict(weight="30", repetitions="1", confirm="yes", revision="0"),
         )
-    restored = restore(root110, result["id"], uuid4().hex, confirm=True)
+    restored = restore(native_root, result["id"], uuid4().hex, confirm=True)
     assert restored["status"] == "succeeded"
-    with database_session(root110) as db:
+    with database_session(native_root) as db:
         assert e.record(db, person, identity)["weight_tenths_lb"] == 0
         assert e.history(db, person, exercise)[0]["id"] == identity
-        logical_check_connection(db, 14)
+        logical_check_connection(db, 16)
 
 
 def test_previous_performance_survives_multiple_skips_across_routines_and_corrections(
-    root110,
+    native_root,
 ):
     """Latest session and latest performed result are separate, corrected and person/basis specific."""
-    with database_session(root110, write=True) as db:
+    with database_session(native_root, write=True) as db:
         person, routine, exercise = setup(db)
         copied = c.copy_routine(db, person, routine, person, "Copied")
         other = c.create_person(db, "Other")
@@ -520,11 +520,11 @@ def test_previous_performance_survives_multiple_skips_across_routines_and_correc
         assert h.original(db, person, original)[1][0]["actual_weight_tenths_lb"] == 400
 
 
-def test_ego_basis_groups_estimates_unweighted_defaults_and_global_deletion(root110):
+def test_ego_basis_groups_estimates_unweighted_defaults_and_global_deletion(native_root):
     """Fallback total never edits an unweighted exercise; incompatible basis records stay apart."""
     from workout_tracker import deletions
 
-    with database_session(root110, write=True) as db:
+    with database_session(native_root, write=True) as db:
         person, routine, exercise = setup(db, caps=4)
         protected = capture(db)
         identity = e.save(
@@ -548,12 +548,12 @@ def test_ego_basis_groups_estimates_unweighted_defaults_and_global_deletion(root
             dict(confirm="yes", phrase="DELETE", revision=current["revision"]),
         )
         assert not e.history(db, person)
-        logical_check_connection(db, 14)
+        logical_check_connection(db, 16)
 
 
-def test_ego_does_not_touch_an_existing_draft_or_its_increase_flag(root110):
+def test_ego_does_not_touch_an_existing_draft_or_its_increase_flag(native_root):
     """A quick strength attempt is independent even while this person has an active session."""
-    with database_session(root110, write=True) as db:
+    with database_session(native_root, write=True) as db:
         person, routine, exercise = setup(db)
         sid, _ = w.start(db, person, routine, "UTC")
         w.update(
@@ -577,20 +577,20 @@ def test_ego_does_not_touch_an_existing_draft_or_its_increase_flag(root110):
         assert h.all_completed(db, person) == []
 
 
-def test_ego_http_signed_double_submission_timezone_and_owner_checks(root110):
+def test_ego_http_signed_double_submission_timezone_and_owner_checks(native_root):
     """Real CSRF/signed forms bind retries to person/exercise and use configured local display."""
     from workout_tracker import create_app
     from test_phase8_deletion import token
     from datetime import datetime, timezone
     import re
 
-    with database_session(root110, write=True) as db:
+    with database_session(native_root, write=True) as db:
         person, routine, exercise = setup(db)
         other = c.create_person(db, "Other person")
         protected = capture(db)
     client = create_app(
         dict(
-            TESTING=True, WORKOUT_DATA_ROOT=root110, WORKOUT_TIMEZONE="Pacific/Honolulu"
+            TESTING=True, WORKOUT_DATA_ROOT=native_root, WORKOUT_TIMEZONE="Pacific/Honolulu"
         )
     ).test_client()
     path = f"/people/{person}/ego-lifts/record/{exercise}"
@@ -625,7 +625,7 @@ def test_ego_http_signed_double_submission_timezone_and_owner_checks(root110):
         ).status_code
         == 400
     )
-    with database_session(root110) as db:
+    with database_session(native_root) as db:
         rows = e.history(db, person, exercise)
         assert len(rows) == 1 and rows[0]["occurred_at"] == stamp.isoformat()
         assert db.execute("SELECT count(*) FROM ego_lift_audit").fetchone()[0] == 1
@@ -641,9 +641,9 @@ def test_ego_http_signed_double_submission_timezone_and_owner_checks(root110):
     )
 
 
-def test_ego_uses_dormant_permanent_basis_without_changing_defaults(root110):
+def test_ego_uses_dormant_permanent_basis_without_changing_defaults(native_root):
     """Disabling Weight cannot make an already established convention disappear for Ego records."""
-    with database_session(root110, write=True) as db:
+    with database_session(native_root, write=True) as db:
         person, routine, exercise = setup(db)
         c.update_defaults(
             db,
@@ -800,11 +800,11 @@ def test_equivalent_configuration_representation_is_compared_semantically(tmp_pa
         logical_check_connection(db,14)
 
 
-def test_ego_selection_latest_five_custom_artwork_and_no_default_selection(root110):
+def test_ego_selection_latest_five_custom_artwork_and_no_default_selection(native_root):
     """Selection reuses sanitized artwork and only the selected person's newest five attempts."""
     from workout_tracker import create_app, exercise_icons
 
-    with database_session(root110, write=True) as db:
+    with database_session(native_root, write=True) as db:
         person, routine, exercise = setup(db)
         other = c.create_person(db, "Other")
         for index in range(7):
@@ -826,7 +826,7 @@ def test_ego_selection_latest_five_custom_artwork_and_no_default_selection(root1
             "start",
             b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M0 0L10 10"/></svg>',
         )
-    client = create_app(dict(TESTING=True, WORKOUT_DATA_ROOT=root110)).test_client()
+    client = create_app(dict(TESTING=True, WORKOUT_DATA_ROOT=native_root)).test_client()
     blank = client.get(f"/people/{person}/ego-lifts")
     assert (
         b"Choose an exercise" in blank.data
@@ -843,7 +843,7 @@ def test_ego_selection_latest_five_custom_artwork_and_no_default_selection(root1
     assert b"History and Progress" in history.data
     remembered = client.get(f"/people/{person}/ego-history?progress_range=12m")
     assert b"range=12m" in remembered.data
-    with database_session(root110, write=True) as db:
+    with database_session(native_root, write=True) as db:
         db.execute(
             "DELETE FROM routine_exercises WHERE routine_id=? AND exercise_id=?",
             (routine, exercise),

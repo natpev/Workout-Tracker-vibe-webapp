@@ -489,12 +489,8 @@ def test_migrated_deletion_projects_evidence_and_ego(tmp_path):
     migrate_storage(root, 15)
     with database_session(root, write=True) as db:
         exercise = history.effective(db, person, ids[0])[1][0]["exercise_id"]
-        ego_lifts.save(
-            db,
-            person,
-            exercise,
-            dict(weight="50", repetitions="2", submission_id=uuid4().hex),
-        )
+        from archive_fixtures import archived_lift
+        archived_lift(db, person, exercise)
     migrate_storage(root, 16)
     with database_session(root, write=True) as db:
         other = ego_lifts.save(

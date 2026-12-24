@@ -259,3 +259,12 @@ audit values, chart maximum and the independent candidate comparison. All
 passed. Native repeated-hour and typing checks passed six focused scenarios.
 Discard confirmation now also checks all three tables have no draft rows.
 Next separate old Ego Lift fixture generation from production writes.
+
+Ego and integrity checks. Removed the old Ego write column and old Progress
+filter source table. Native attempts now have fixed SQL, and audit checks
+compare all immutable fields, including archived evidence. The old-format
+migration fixture writes the specific synthetic source row in tests only.
+Moved automatic entry, stale review, corruption, paging and Ego regression
+tests to schema 16. Verify one bulk load for a page and no registry queries.
+122 focused tests passed. Next move the remaining manual entry/browser
+fixtures to native sets and recheck Docker and CI before any release.

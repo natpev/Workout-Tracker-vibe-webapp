@@ -17,10 +17,10 @@ def browser(root):
 
 
 @pytest.mark.parametrize("change", ["defaults", "routine", "lift", "rename"])
-def test_signed_deletion_requires_current_review(root110, change):
+def test_signed_deletion_requires_current_review(native_root, change):
     """A valid CSRF token and typed acknowledgment cannot authorize stale data."""
-    client = browser(root110)
-    with database_session(root110, write=True) as db:
+    client = browser(native_root)
+    with database_session(native_root, write=True) as db:
         person, routine, exercise = setup(db)
     path = f"/people/{person}/permanent-delete/exercise/{exercise}"
 
@@ -33,7 +33,7 @@ def test_signed_deletion_requires_current_review(root110, change):
         return dict(fields, phrase="DELETE", confirm="yes")
 
     old = review()
-    with database_session(root110, write=True) as db:
+    with database_session(native_root, write=True) as db:
         if change == "defaults":
             db.execute(
                 "UPDATE exercise_defaults SET target_sets=2 WHERE exercise_id=?",
@@ -56,10 +56,10 @@ def test_signed_deletion_requires_current_review(root110, change):
     stale = client.post(path, data=old)
     assert stale.status_code in (400, 409) and "Review the current impact" in stale.text
     assert client.post(path, data=dict(old, revision="invalid")).status_code == 409
-    with database_session(root110) as db:
+    with database_session(native_root) as db:
         assert c.definition(db, person, exercise)
     assert client.post(path, data=review()).status_code == 303
-    with database_session(root110) as db:
+    with database_session(native_root) as db:
         assert not db.execute(
             "SELECT id FROM exercises WHERE id=?", (exercise,)
         ).fetchone()
@@ -75,13 +75,13 @@ def test_signed_deletion_requires_current_review(root110, change):
         ("9999-12-31", "9999-12-30"),
     ],
 )
-def test_report_date_bounds(root110, day, prior):
+def test_report_date_bounds(native_root, day, prior):
     """Frequency bars and previous periods must stay within Python's calendar."""
     from test_reports import seed
     from workout_tracker import history
 
-    person_id, _, identity = seed(root110)
-    with database_session(root110) as db:
+    person_id, _, identity = seed(native_root)
+    with database_session(native_root) as db:
         person = dict(c.person(db, person_id))
         parent, rows = history.effective(db, person_id, identity)
     # Override the date in the report input only, leaving saved records intact.
@@ -98,9 +98,9 @@ def test_report_date_bounds(root110, day, prior):
         reports.build(person, [], day, day, "UTC")
 
 
-def test_ego_pages_and_personal_records(root110):
+def test_ego_pages_and_personal_records(native_root):
     """The all-time winner is beyond page one. Another person's lift never qualifies."""
-    with database_session(root110, write=True) as db:
+    with database_session(native_root, write=True) as db:
         person, _, exercise = setup(db)
         other = c.create_person(db, "Another")
         for i in range(31):
@@ -130,7 +130,7 @@ def test_ego_pages_and_personal_records(root110):
         actual = ego.personal_records(db, person, exercise)[0]
         assert actual["heaviest"]["id"] == expected["heaviest"]["id"]
         assert actual["estimate"] == expected["estimate"]
-    client = browser(root110)
+    client = browser(native_root)
     path = f"/people/{person}/ego-history?exercise={exercise}&progress_range=all"
     for page, count, rel in ((1, 25, "next"), (2, 5, "prev")):
         response = client.get(path + f"&page={page}")

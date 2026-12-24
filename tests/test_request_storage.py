@@ -40,7 +40,7 @@ def form(client):
 
 
 def test_ordinary_checks_are_bounded_and_maintenance_keeps_full_scans(
-    root110, monkeypatch
+    native_root, monkeypatch
 ):
     """Verify query complexity by SQL class, independent of clock speed."""
     observed = []
@@ -52,12 +52,12 @@ def test_ordinary_checks_are_bounded_and_maintenance_keeps_full_scans(
         return db
 
     monkeypatch.setattr(sqlite3, "connect", trace)
-    client = worker(root110)
+    client = worker(native_root)
     assert "pragma integrity_check" in observed
     observed.clear()
     assert client.post("/people", data=form(client)).status_code == 303
     assert client.get("/settings").status_code == 200
-    with storage.database_session(root110, write=True) as db:
+    with storage.database_session(native_root, write=True) as db:
         assert (
             db.in_transaction and db.execute("PRAGMA foreign_keys").fetchone()[0] == 1
         )
@@ -68,7 +68,8 @@ def test_ordinary_checks_are_bounded_and_maintenance_keeps_full_scans(
         "foreign_key_check",
         "body_weight_audit",
         "ego_lift_audit",
-        "workout_registry",
+        "migration_evidence",
+        "workout_sessions",
         "basis_transitions",
     )
     assert not any(word in query for query in observed for word in scans)
@@ -76,6 +77,7 @@ def test_ordinary_checks_are_bounded_and_maintenance_keeps_full_scans(
         observed.clear()
         assert client.get(url).status_code == 200
         assert all(any(word in query for query in observed) for word in scans)
+        assert not any("workout_registry" in query for query in observed)
 
 
 @pytest.mark.parametrize(
@@ -95,12 +97,12 @@ def test_ordinary_checks_are_bounded_and_maintenance_keeps_full_scans(
         "ddl",
     ],
 )
-def test_requests_refuse_damaged_or_unexpected_active_selection(root110, damage):
+def test_requests_refuse_damaged_or_unexpected_active_selection(native_root, damage):
     """A valid startup, even with a matching version and ID, never authorizes a swap."""
-    client = worker(root110)
+    client = worker(native_root)
     stale = form(client)
-    manifest = root110 / "config" / "active.json"
-    path = selected(root110)
+    manifest = native_root / "config" / "active.json"
+    path = selected(native_root)
     if damage == "missing":
         path.unlink()
     elif damage == "linked":
@@ -117,7 +119,7 @@ def test_requests_refuse_damaged_or_unexpected_active_selection(root110, damage)
         manifest.write_text('{"database":"a","database":"b"}')
     elif damage == "unlisted":
         value = json.loads(manifest.read_text())
-        value["database"] = f"schema-14-{value['storage_id']}-{uuid4().hex}.sqlite3"
+        value["database"] = f"schema-16-{value['storage_id']}-{uuid4().hex}.sqlite3"
         shutil.copyfile(path, path.with_name(value["database"]))
         manifest.write_text(json.dumps(value))
     elif damage == "replaced":
@@ -145,15 +147,15 @@ def test_requests_refuse_damaged_or_unexpected_active_selection(root110, damage)
 
 
 def test_idle_worker_follows_multiple_verified_restores_and_rejects_stale_forms(
-    root110,
+    native_root,
 ):
     """Two app instances may observe the same restore at different request boundaries."""
-    busy, idle = worker(root110), worker(root110)
+    busy, idle = worker(native_root), worker(native_root)
     stale = form(idle)
-    backup = maintenance.backup(root110, uuid4().hex)
+    backup = maintenance.backup(native_root, uuid4().hex)
     for _ in range(2):
         assert (
-            maintenance.restore(root110, backup["id"], uuid4().hex, True)["status"]
+            maintenance.restore(native_root, backup["id"], uuid4().hex, True)["status"]
             == "succeeded"
         )
         assert busy.get("/people").status_code == 200
@@ -162,10 +164,10 @@ def test_idle_worker_follows_multiple_verified_restores_and_rejects_stale_forms(
     assert "Synthetic" in busy.get("/people").text
 
 
-def test_restore_after_form_check_before_lock_rejects_writer(root110):
+def test_restore_after_form_check_before_lock_rejects_writer(native_root):
     """Simulate the gap between CSRF validation and opening a write transaction."""
-    app = worker(root110).application
-    backup = maintenance.backup(root110, uuid4().hex)
+    app = worker(native_root).application
+    backup = maintenance.backup(native_root, uuid4().hex)
     with app.test_request_context("/people", method="POST"):
         token = csrf_token()
         # A different process performs a confirmed restore while this request waits.
@@ -173,11 +175,11 @@ def test_restore_after_form_check_before_lock_rejects_writer(root110):
 
         with ThreadPoolExecutor(1) as pool:
             result = pool.submit(
-                maintenance.restore, root110, backup["id"], uuid4().hex, True
+                maintenance.restore, native_root, backup["id"], uuid4().hex, True
             ).result()
         assert result["status"] == "succeeded"
         assert csrf_token() == token
-        with pytest.raises(Conflict), storage.database_session(root110, write=True):
+        with pytest.raises(Conflict), storage.database_session(native_root, write=True):
             pytest.fail("Stale write transaction opened")
 
 
@@ -193,10 +195,10 @@ def test_running_worker_requires_restart_after_explicit_migration(phase4_root):
 
 @pytest.mark.parametrize("damage", ["foreign", "corruption", "ego", "body"])
 def test_comprehensive_checks_reject_corruption_and_refuse_damaged_edits(
-    root110, damage
+    native_root, damage
 ):
     """Restore exact DDL after injecting broken history so schema checks alone cannot catch it."""
-    with storage.database_session(root110, write=True) as db:
+    with storage.database_session(native_root, write=True) as db:
         person, _, exercise = setup(db)
         lift = ego_lifts.save(
             db,
@@ -207,8 +209,8 @@ def test_comprehensive_checks_reject_corruption_and_refuse_damaged_edits(
         reading = body_weight.manual(
             db, person, dict(date="2020-01-01", time="09:00", weight="155.5"), "UTC"
         )
-    client = worker(root110)
-    path = selected(root110)
+    client = worker(native_root)
+    path = selected(native_root)
     with sqlite3.connect(path) as db:
         db.execute("PRAGMA foreign_keys=OFF")
         if damage == "foreign":
@@ -245,17 +247,17 @@ def test_comprehensive_checks_reject_corruption_and_refuse_damaged_edits(
         body="Body-weight",
     )
     with pytest.raises(storage.StorageError, match=reason[damage]):
-        storage.inspect_storage(root110)
+        storage.inspect_storage(native_root)
     assert client.get("/health/ready").status_code == 503
     with pytest.raises(storage.StorageError):
-        worker(root110)
+        worker(native_root)
     with pytest.raises(storage.StorageError):
-        snapshot(root110)
-    assert maintenance.backup(root110, uuid4().hex)["status"] == "failed"
+        snapshot(native_root)
+    assert maintenance.backup(native_root, uuid4().hex)["status"] == "failed"
     if damage in ("ego", "body"):
         with (
             pytest.raises(storage.StorageError),
-            storage.database_session(root110, write=True) as db,
+            storage.database_session(native_root, write=True) as db,
         ):
             edit = dict(action="delete", confirm="yes", revision="0")
             if damage == "ego":

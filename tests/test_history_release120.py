@@ -103,9 +103,9 @@ def test_migrated_repetitions_and_corrections_agree_in_all_readers(tmp_path, ver
     assert 'data-kind="reps"' not in client.get(f"/people/{owner}/progress?range=all").text
 
 
-def test_targeted_history_and_reuse(root110):
+def test_targeted_history_and_reuse(native_root):
     """Corrected occurrence, chronology ties, filters, identities and bounded reads."""
-    with database_session(root110, write=True) as db:
+    with database_session(native_root, write=True) as db:
         person, routine, exercise = setup(db)
         other = c.create_person(db, "Other person")
         values = dict(
@@ -143,7 +143,7 @@ def test_targeted_history_and_reuse(root110):
             )
             assert performed["workout_date"] == "2020-01-03"
             assert load.call_count == 1
-    client = create_app(dict(TESTING=True, WORKOUT_DATA_ROOT=root110)).test_client()
+    client = create_app(dict(TESTING=True, WORKOUT_DATA_ROOT=native_root)).test_client()
     with patch.object(h, "all_completed", wraps=h.all_completed) as load:
         assert client.get(f"/people/{person}").status_code == 200
         assert load.call_count == 1
@@ -153,10 +153,15 @@ def test_targeted_history_and_reuse(root110):
         "from": "2020-01-01",
         "to": "2020-01-31",
     }
-    with patch.object(h, "effective", wraps=h.effective) as load:
+    # Fetch the entire page once, with no per-session effective lookups.
+    with patch.object(h.native, "read", wraps=h.native.read) as batch, patch.object(
+        h, "effective", wraps=h.effective
+    ) as load:
         response = client.get(f"/people/{person}/history", query_string=query)
         assert response.status_code == 200
-        assert load.call_count == PAGE_SIZE
+        load.assert_not_called()
+        assert batch.call_count == 1
+        assert batch.call_args.kwargs["page_ids"] == expected[:PAGE_SIZE]
     url = unescape(re.search(r'href="([^"]+)" rel="next"', response.text).group(1))
     assert parse_qs(urlsplit(url).query) == {
         key: [value] for key, value in dict(query, page="2").items()

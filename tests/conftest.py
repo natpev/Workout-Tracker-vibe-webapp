@@ -66,3 +66,12 @@ def root110(tmp_path):
     initialize_storage(root)
     migrate_storage(root, 14)
     return root
+
+
+@pytest.fixture
+def native_root(tmp_path):
+    """An explicitly initialized and upgraded, isolated canonical database."""
+    root = tmp_path / "native"
+    initialize_storage(root)
+    migrate_storage(root, 16)
+    return root

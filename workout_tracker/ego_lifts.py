@@ -147,26 +147,23 @@ def save(db, person, exercise, values):
             raise w.RevisionConflict("This form was already used for another exercise.")
         return old["id"]
     definition = c.definition(db, person, exercise)
-    defaults = c.exercise_defaults(db, person, exercise)
     weight, reps = measurements(values)
     # A dormant permanent assignment still applies; unweighted/unclassified
     # library definitions use total only for this attempt, without editing defaults.
     basis = weight_basis(db, exercise)
     identity = uuid4().hex
     stamp = w.now().isoformat()
-    columns = ["id", "person_id", "exercise_id", "exercise_name", "weight_basis",
-               "weight_tenths_lb", "repetitions", "occurred_at", "created_at", "updated_at", "submission_id"]
-    if "weight_meaning" in defaults.keys():
-        columns.insert(5, "weight_meaning")
     db.execute(
-        f"INSERT INTO ego_lifts({','.join(columns)}) VALUES ({','.join('?' for _ in columns)})",
+        """INSERT INTO ego_lifts
+           (id,person_id,exercise_id,exercise_name,weight_basis,weight_tenths_lb,
+            repetitions,occurred_at,created_at,updated_at,submission_id)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
         (
             identity,
             person,
             exercise,
             definition["name"],
             basis,
-            *((defaults["weight_meaning"],) if "weight_meaning" in columns else ()),
             weight,
             reps,
             stamp,
@@ -282,21 +279,14 @@ def _verify_audits(db, expected=None):
                 for k in ("occurred_at", "created_at", "updated_at")
             ):
                 raise ValueError()
-            if before and any(
-                before[k] != after[k]
-                for k in (
-                    "id",
-                    "person_id",
-                    "exercise_id",
-                    "exercise_name",
-                    "weight_basis",
-                    *(("weight_meaning",) if "weight_meaning" in before else ()),
-                    "occurred_at",
-                    "created_at",
-                    "submission_id",
-                )
-            ):
-                raise ValueError()
+            # Only these fields can change. All other captured values must
+            # match exactly, including any additional fields in archived audits.
+            if before:
+                mutable = {"weight_tenths_lb", "repetitions", "updated_at", "revision", "deleted"}
+                if before.keys() != after.keys() or any(
+                    before[k] != after[k] for k in before.keys() - mutable
+                ):
+                    raise ValueError()
             if before and before["deleted"]:
                 raise ValueError()
             chains[row["lift_id"]] = (after, revision + 1)

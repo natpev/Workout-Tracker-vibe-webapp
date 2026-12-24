@@ -108,6 +108,11 @@ from workout_tracker.storage import database_session
 from workout_tracker.maintenance import backup,restore,logical_check_connection
 from workout_tracker.database_download import snapshot
 root=Path('/fixture/storage');ids=json.loads(Path('/fixture/ids.json').read_text())
+from workout_tracker.migrations import migrate_storage
+with database_session(root) as db:
+    assert db.execute('PRAGMA user_version').fetchone()[0] == 14
+    logical_check_connection(db,14)
+migrate_storage(root,16)
 with database_session(root,write=True) as db:
     settings=c.exercise_defaults(db,ids['person'],ids['exercise'])
     assert (settings['target_sets'],settings['target_reps'],settings['weight_basis'])==(2,15,'per_side')
@@ -116,7 +121,7 @@ with database_session(root,write=True) as db:
     assert db.execute("SELECT weight_milli_lb FROM body_weights WHERE source='garmin'").fetchone()[0]==220500
     assert db.execute("SELECT weight_milli_lb FROM body_weights WHERE source='manual'").fetchone()[0]==219123
     lift=e.save(db,ids['person'],ids['exercise'],dict(weight='55',repetitions='1',submission_id=uuid4().hex))
-    logical_check_connection(db,14)
+    logical_check_connection(db,16)
 app=create_app(dict(TESTING=True,WORKOUT_DATA_ROOT=root,WORKOUT_TIMEZONE='America/Indiana/Indianapolis'))
 client=app.test_client();assert client.get('/people/'+ids['person']+'/ego-lifts').status_code==200
 saved=backup(root,uuid4().hex);assert saved['status']=='verified'

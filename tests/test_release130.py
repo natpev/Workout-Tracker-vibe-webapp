@@ -434,12 +434,8 @@ def test_schema14_household_configuration_and_independent_data_are_exact(root110
         body_weight.manual(
             db, person, dict(date="2020-01-01", time="09:00", weight="123.456"), "UTC"
         )
-        ego_lifts.save(
-            db,
-            person,
-            exercise,
-            dict(weight="50", repetitions="2", submission_id=uuid4().hex),
-        )
+        from archive_fixtures import archived_lift
+        archived_lift(db, person, exercise)
         exercise_icons.update(
             db,
             exercise,

@@ -29,7 +29,7 @@ bp.before_request(protect_forms)
 def connection(write=False):
     """Refuse older storage; never migrate from a page request."""
     return database_session(
-        current_app.config["WORKOUT_DATA_ROOT"], write=write, minimum_version=14
+        current_app.config["WORKOUT_DATA_ROOT"], write=write, minimum_version=16
     )
 
 
@@ -221,11 +221,10 @@ def filters(db, person_id):
     ):
         raise c.ValidationError("Choose a valid Progress date range.")
     exercise = request.args.get("exercise", "")
-    from .history import canonical
     # The library is shared. Archived choices must have this person's history.
-    for identity, tables in (
-        (exercise, ("ego_lifts",)),
-        (progress.get("progress_exercise"), ("workout_entries",) if canonical(db) else ("workout_entries", "historical_entries")),
+    for identity, table in (
+        (exercise, "ego_lifts"),
+        (progress.get("progress_exercise"), "workout_entries"),
     ):
         if (
             not identity
@@ -234,13 +233,10 @@ def filters(db, person_id):
             ).fetchone()
         ):
             continue
-        if not any(
-            db.execute(
-                f"SELECT 1 FROM {table} WHERE exercise_id=? AND person_id=? LIMIT 1",
-                (identity, person_id),
-            ).fetchone()
-            for table in tables
-        ):
+        if not db.execute(
+            f"SELECT 1 FROM {table} WHERE exercise_id=? AND person_id=? LIMIT 1",
+            (identity, person_id),
+        ).fetchone():
             raise c.ValidationError("Choose an available exercise.")
     return dict(progress, exercise=exercise)
 
