@@ -68,7 +68,7 @@ Ensure standalone migration also has a verified backup and a durable failure rep
 | 16 | Remove measurement type from active storage and use capabilities throughout | Candidate implementation, broader verification pending |
 | 17 | Required local workout date and nullable occurrence, preserve other timestamps | Candidate implementation, broader verification pending |
 | 18 | Permanent basis in defaults including disabled Weight | Candidate implementation, broader verification pending |
-| 19 | Remove runtime compatibility paths, retain explicit upgrade tooling | Pending |
+| 19 | Remove runtime compatibility paths, retain explicit upgrade tooling | In progress, CSV now native-only |
 | 20 | Candidate verification and permanent report including failures | Candidate implementation, broader verification pending |
 | 21 | Remove prompt, nonblocking Garmin with shared 12-hour attempt gate, dated summary weight | Runtime implemented, regression checks pending |
 
@@ -234,3 +234,18 @@ pinned 1.3.0 Git tree in the test environment. Older storage now starts the
 previous image before the actual host v4 test builds the candidate. Check the
 recovery image version and validate migrated report counts. A schema 16 code
 update still uses the current image. Verify this change on the full CI runner.
+
+Native export checkpoint. Removed the old exercise-level CSV writers, meaning
+labels, extra duration column and schema dispatch. Exports now use capabilities,
+permanent identity, basis, occurrence, actual sets and statuses. Ported shared
+Library, historical form, linked errors, correction conflicts, filters and
+combined exercise browser fixtures. Migrated the Docker export scenarios
+through classified schema 9 to 16 without relaxing the unclassified-source
+refusal. The full Docker run on 1a717c1 passed including the actual prior-image
+rehearsal. The updated export probes still need their own CI run.
+
+Local results include 157 backend tests, 55 Library and UI checks and
+12 focused browser scenarios. These groups overlap. A previous concurrent
+pytest run removed another run's temporary directories. Reruns use distinct
+temporary roots. Next migrate workout navigation and active input tests, then
+retire obsolete chart and input branches. No approved backup found here.

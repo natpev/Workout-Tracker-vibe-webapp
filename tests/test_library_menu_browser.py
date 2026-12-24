@@ -1,7 +1,7 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
 """Real touch/keyboard Library menus and CSS-only name truncation on synthetic data.
 
-Loopback Flask serves disposable schema 8. Navigation must retain permanent IDs;
+Loopback Flask serves disposable schema 16. Navigation must retain permanent IDs;
 opening menus or editor/review pages must never write exercise/history records.
 """
 import os
@@ -21,7 +21,7 @@ def library_page(phase12_data):
     root,client,a,b,r,e,item,saved,other=phase12_data
     names=['Bench','Single Arm Dumbbell Press — Left / Right','Weighted Carry: '+('W'*84)]
     with database_session(root,write=True) as db:
-        identities=[c.create_definition(db,a,name) for name in names]
+        identities=[c.create_definition(db,a,name,dict(capabilities=3,weight_basis="total",target_sets="2",target_reps="15")) for name in names]
     server=make_server('127.0.0.1',0,create_app({'WORKOUT_DATA_ROOT':root}),threaded=True)
     thread=Thread(target=server.serve_forever,daemon=True);thread.start()
     try:

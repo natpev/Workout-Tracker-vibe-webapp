@@ -32,6 +32,8 @@ def seed(db):
     """Create an ordinary combined default and copy it once into one owned routine."""
     a=c.create_person(db,'A');b=c.create_person(db,'B');r=c.create_routine(db,a,'Carry')
     values=dict(measurement_type='weight_duration',target_sets='1',minutes='6',weight_meaning='per hand',notes='Walk steadily')
+    if db.execute('PRAGMA user_version').fetchone()[0]>=9:
+        values['weight_basis']='per_side'
     e=c.create_definition(db,a,'Weighted carry',values)
     item=c.add_entry(db,a,r,dict(exercise_id=e,use_library_defaults='yes'))
     return a,b,r,e,item
@@ -106,6 +108,7 @@ def test_http_pair_validation_navigation_restart_and_completion(phase11_root):
 def test_history_audits_previous_two_charts_csv_and_backup_restore(phase11_root):
     """All effective readers use paired corrections; source records remain immutable."""
     root=phase11_root
+    migrate_storage(root,9)
     with database_session(root,write=True) as db:
         a,b,r,e,item=seed(db)
         one,_=manual(db,a,r,'2020-01-01',weight_0='0',seconds_0='360')
@@ -130,15 +133,21 @@ def test_history_audits_previous_two_charts_csv_and_backup_restore(phase11_root)
         filtered=h.chart_series(db,a,{'from':'2020-01-03'})
         assert filtered[1]['target_label']=='1:30'
         assert not h.chart_series(db,b,{})
+    migrate_storage(root,16)
+    with database_session(root) as db:
         data=list(csv.reader(StringIO(wide_csv(db,a,{},[e]))))
-        assert data[0][4:]==['Weighted carry (per hand) — Weight (lb)','Weighted carry (per hand) — Duration','Weighted carry (per hand) — Sets × Target Duration']
-        assert data[1][4:]==['0','6:00','1 × 6:00'] and data[2][4:]==['','','1 × 6:00']
-        assert data[3][4:]==['30.9','2:00','2 × 1:30']
+        assert data[0][4:]==["Weighted carry (Per Hand / Side) (Weight + Duration; per-set) — " + label
+                              for label in ("Weight (lb)", "Historical Prescription",
+                                            "Actual Durations by Set", "Set Statuses")]
+        assert data[1][4:]==["0","1 sets · 6:00 per set","6:00","completed"]
+        assert data[2][4:]==["","1 sets · 6:00 per set","","skipped"]
+        assert data[3][4:]==["30.9","2 sets · 1:30 per set","2:00; 2:00","completed; completed"]
         original=selected(root)
-    backup=m.backup(root,uuid4().hex);assert backup['status']=='verified' and backup['schema_version']==8
+    backup=m.backup(root,uuid4().hex);assert backup['status']=='verified' and backup['schema_version']==16
     restored=m.restore(root,backup['id'],uuid4().hex,confirm=True)
     assert restored['status']=='succeeded' and selected(root)!=original and original.exists()
-    with database_session(root) as db:assert h.effective(db,a,two)[1][0]['actual_duration_seconds']==120
+    with database_session(root) as db:
+        assert [s['actual_duration_seconds'] for s in h.effective(db,a,two)[1][0]['sets']]==[120,120]
 
 
 def test_schema8_preserves_every_schema7_value_and_trigger(phase9_root):
@@ -257,8 +266,9 @@ def test_schema8_restore_preserves_damaged_original(phase11_root):
     assert inspect_storage(root)['schema_version']==8 and selected(root)!=original
 
 
-def test_combined_csv_absent_group_is_three_blanks_and_mode_series_stay_separate(phase11_root):
-    """Changing a mode never combines earlier weight-only results with paired data."""
+def test_combined_csv_absent_group_is_blank_and_mode_series_stay_separate(phase11_root):
+    """CSV groups retain different prescriptions even when weight charts agree."""
+    migrate_storage(phase11_root,9)
     with database_session(phase11_root,write=True) as db:
         a,b,r,e,item=seed(db)
         manual(db,a,r,'2020-01-01',weight_0='20',seconds_0='360')
@@ -268,9 +278,12 @@ def test_combined_csv_absent_group_is_three_blanks_and_mode_series_stay_separate
         assert len(series)==2 and all(s['combined'] for s in series)
         assert [p['raw'] for p in series[0]['points']]==[200,250]
         other=c.create_routine(db,a,'Other')
-        row=c.add_entry(db,a,other,dict(name='Unrelated curl',measurement_type='weight',target_sets='2',target_reps='15'))
+        row=c.add_entry(db,a,other,dict(name='Unrelated curl',measurement_type='weight',weight_basis='total',target_sets='2',target_reps='15'))
         curl=c.entry(db,a,other,row)['exercise_id']
         manual(db,a,other,'2020-02-01',weight_0='10')
+    migrate_storage(phase11_root,16)
+    with database_session(phase11_root) as db:
         data=list(csv.reader(StringIO(wide_csv(db,a,{'from':'2020-02-01'},[e,curl]))))
         # All historical modes of the absent selected ID retain their columns.
-        assert len(data[0])==11 and data[1][4:9]==['']*5 and data[1][9:]==['10','2 × 15']
+        assert len(data[0])==16 and data[1][4:12]==['']*8
+        assert data[1][12:]==['10','2 sets × 15 reps','15; 15','completed; completed']

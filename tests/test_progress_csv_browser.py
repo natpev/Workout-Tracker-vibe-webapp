@@ -11,7 +11,7 @@ from test_phase9 import phase9_root
 
 pw=pytest.importorskip('playwright.sync_api')
 ROUTINE_NOTE='These settings apply only to this routine. Changes will not affect Exercise Library defaults or other routines.'
-LIBRARY_NOTE='These are the default settings for this exercise. Changes will apply to newly added routine exercises. Existing routines will not change.'
+LIBRARY_NOTE='Save Defaults Only applies to newly added routine exercises. Save Defaults & Update My Routines also replaces your existing configurations after explicit confirmation.'
 
 
 @pytest.mark.parametrize('width',[320,1280])
@@ -72,7 +72,7 @@ def test_export_selection_ranges_download_and_scope_notes(phase10_page,tmp_path,
     page.goto(base+f'/people/{a}/exercises/{e}/defaults')
     expect(page.get_by_text(LIBRARY_NOTE,exact=True)).to_be_visible()
     page.get_by_label('Number of sets',exact=True).fill('8')
-    page.get_by_role('button',name='Save changes',exact=True).click()
+    page.get_by_role('button',name='Save Defaults Only',exact=True).click()
     with database_session(root) as db:
         assert [tuple(row) for row in db.execute('SELECT * FROM routine_exercises ORDER BY id')]==before
     page.goto(base+f'/people/{a}/exercises')

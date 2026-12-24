@@ -214,12 +214,15 @@ def test_history_correction_survives_container_replacement(phase4_root):
     """Actual HTTP correction appends an audit row; effective charts persist after replacement."""
     from workout_tracker import catalog as c, history as h
     from workout_tracker.storage import database_session
+    from workout_tracker.migrations import migrate_storage
+    migrate_storage(phase4_root,9)
     with database_session(phase4_root,write=True) as db:
         person=c.create_person(db,'History container fixture');routine=c.create_routine(db,person,'Past workout')
-        item=c.add_entry(db,person,routine,dict(name='Bench',measurement_type='weight',target_sets='3',target_reps='12'))
+        item=c.add_entry(db,person,routine,dict(name='Bench',measurement_type='weight',weight_basis='total',target_sets='3',target_reps='12'))
         exercise=c.entry(db,person,routine,item)['exercise_id']
         form=h.prepare(db,person,routine,dict(workout_date='2020-01-01',workout_time=''),'UTC')
         identity=h.complete_historical(db,person,form,{'weight_0':'40.99'})
+    migrate_storage(phase4_root,16)
     originals={path:path.read_bytes() for path in (phase4_root/'data').glob('schema-[123]-*.sqlite3')}
     for iteration in range(2):
         container=start_container(phase4_root,writable=True)
@@ -240,6 +243,9 @@ path='/people/{person}/history/{identity}/correct'
 page=opener.open(base+path).read().decode()
 fields=dict(re.findall(r'name="(csrf_token|correction_revision)" value="([^"]*)"',page))
 fields.update(workout_date='2021-02-03',workout_time='',weight_0='42.56',confirm='yes')
+for index in range(3):
+    fields['status_0_'+str(index)]='completed'
+    fields['reps_0_'+str(index)]='12'
 page=opener.open(base+path,urllib.parse.urlencode(fields).encode()).read()
 assert b'42.5 lb' in page and b'Correction 1' in page
 """
@@ -249,12 +255,13 @@ assert b'42.5 lb' in page and b'Correction 1' in page
             # Real attachment HTTP inside the replacement image keeps effective
             # corrections and snapshotted targets, without changing storage.
             docker('exec',container,'python','-c',
-                f"import csv,io,urllib.request; r=urllib.request.urlopen('http://127.0.0.1:8000/people/{person}/progress.csv?range=all&export_exercise={exercise}'); assert r.headers.get_content_type()=='text/csv'; rows=list(csv.reader(io.StringIO(r.read().decode('utf-8-sig')))); assert rows[1][4:]==['42.5','3 × 12']")
+                f"import csv,io,urllib.request; r=urllib.request.urlopen('http://127.0.0.1:8000/people/{person}/progress.csv?range=all&export_exercise={exercise}'); assert r.headers.get_content_type()=='text/csv'; rows=list(csv.reader(io.StringIO(r.read().decode('utf-8-sig')))); assert rows[1][4:]==['42.5','3 sets × 12 reps','12; 12; 12','completed; completed; completed']")
             assert all(path.read_bytes()==content for path,content in originals.items())
         finally: docker('rm','-f',container)
     with database_session(phase4_root) as db:
         assert db.execute('SELECT count(*) FROM workout_corrections').fetchone()[0]==1
-        assert db.execute('SELECT actual_weight_tenths_lb FROM historical_entries').fetchone()[0]==409
+        assert h.original(db,person,identity)[1][0]['actual_weight_tenths_lb']==409
+        assert db.execute('SELECT actual_weight_tenths_lb FROM workout_entries').fetchone()[0]==425
 
 
 def test_phase5_backup_restore_metadata_and_logs_survive_replacement(phase4_root):

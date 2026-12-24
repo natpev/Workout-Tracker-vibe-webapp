@@ -1,7 +1,7 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
 """Real Chromium combined forms, acknowledgments, history, graphs and download.
 
-Loopback HTTP and disposable schema 8 exercise the complete browser-to-SQL path.
+Loopback HTTP and disposable schema 16 exercise the complete browser-to-SQL path.
 No production source, host updater deployment or real workout data is involved.
 """
 import csv
@@ -13,7 +13,9 @@ import pytest
 from werkzeug.serving import make_server
 from workout_tracker import create_app, catalog as c, history as h
 from workout_tracker.storage import database_session
-from test_combined import phase11_root, phase9_root, seed
+from test_combined import phase11_root, phase9_root
+from native_workflows import carry
+from workout_tracker.migrations import migrate_storage
 from test_phase8_deletion import manual
 pw=pytest.importorskip('playwright.sync_api')
 
@@ -22,10 +24,11 @@ pw=pytest.importorskip('playwright.sync_api')
 def combined_page(phase11_root):
     """Open a local app with prior paired performance and one later skipped row."""
     root=phase11_root
+    migrate_storage(root, 16)
     with database_session(root,write=True) as db:
-        a,b,r,e,item=seed(db)
-        c.add_entry(db,a,r,dict(name='Plank',measurement_type='time',target_sets='1',seconds='45'))
-        saved,_=manual(db,a,r,'2020-01-01',weight_0='20',seconds_0='360',increase_0='1')
+        a,b,r,e,item=carry(db)
+        c.add_entry(db,a,r,dict(name='Plank',capabilities=4,target_sets='1',seconds='45'))
+        saved,_=manual(db,a,r,'2020-01-01',weight_0='20',seconds_0_0='360',status_0_0='completed',status_1_0='skipped',increase_0='1')
     server=make_server('127.0.0.1',0,create_app({'WORKOUT_DATA_ROOT':root,'WORKOUT_TIMEZONE':'UTC'}),threaded=True)
     thread=Thread(target=server.serve_forever,daemon=True);thread.start()
     try:
@@ -46,37 +49,42 @@ def test_combined_config_autosave_navigation_history_charts_and_csv(combined_pag
     page.set_viewport_size({'width':width,'height':844});errors=[]
     page.on('pageerror',lambda error:errors.append(str(error)))
     page.goto(base+f'/people/{a}/exercises/{e}/defaults')
-    expect(page.get_by_role('radio',name='Weight + Duration',exact=True)).to_be_checked()
+    expect(page.locator('[name=enable_weight]')).to_be_checked()
+    expect(page.locator('[name=enable_duration]')).to_be_checked()
+    expect(page.locator('[name=enable_reps]')).not_to_be_checked()
     expect(page.get_by_label('Target repetitions per set')).to_be_disabled()
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     page.get_by_label('Minutes',exact=True).fill('7')
-    page.get_by_role('button',name='Save changes',exact=True).click()
+    page.get_by_role('button',name='Save Defaults Only',exact=True).click()
     with database_session(root) as db:assert c.entry(db,a,r,item)['target_duration_seconds']==360
     page.goto(base+f'/people/{a}/routines/{r}/items/{item}')
     expect(page.get_by_label('Minutes',exact=True)).to_have_value('6')
     page.get_by_label('Number of sets',exact=True).fill('2')
     page.get_by_role('button',name='Save exercise settings',exact=True).click()
     page.get_by_role('button',name='Start workout',exact=True).click()
-    path=page.url
-    expect(page.get_by_label('Weight (lb)',exact=True)).to_have_value('')
-    expect(page.get_by_label('Minutes',exact=True)).to_have_value('')
-    expect(page.locator('.last-performed')).to_contain_text('20 lbs - Time: 6:00')
-    expect(page.get_by_text('Increase ↑',exact=True)).to_be_visible()
-    expect(page.get_by_label('Increase duration next time',exact=True)).to_have_count(0)
-    page.get_by_label('Weight (lb)',exact=True).fill('0')
-    expect(page.locator('#minutes-error')).to_contain_text('both weight')
-    expect(page.get_by_label('Minutes',exact=True)).to_have_attribute('aria-invalid','true')
-    expect(page.locator('#workout-progress')).to_have_attribute('value','0')
-    page.get_by_label('Seconds',exact=True).fill('90')
-    expect(page.locator('#save-status')).to_have_text('✓ Saved')
-    # Autosave commits the normalized pair but must preserve focused raw text.
-    seconds = page.get_by_label('Seconds', exact=True)
+    weight = page.get_by_label("Weight (lb)", exact=True)
+    minutes = page.locator("#minutes_0")
+    seconds = page.locator("#seconds_0")
+    expect(weight).to_have_value("")
+    expect(minutes).to_have_value("")
+    expect(page.locator(".last-performed")).to_contain_text("20 lbs - Time: 6:00")
+    expect(page.get_by_text("Increase ↑",exact=True)).to_be_visible()
+    expect(page.get_by_label("Increase duration next time",exact=True)).to_have_count(0)
+    seconds.fill("90")
+    expect(page.locator("#save-status")).to_have_text("✓ Saved")
     expect(seconds).to_be_focused()
-    expect(seconds).to_have_value('90')
-    expect(page.get_by_label('Minutes', exact=True)).to_have_value('')
+    expect(seconds).to_have_value("90")
+    expect(minutes).to_have_value("")
     seconds.blur()
-    expect(page.get_by_label('Minutes',exact=True)).to_have_value('1')
-    expect(page.get_by_label('Seconds',exact=True)).to_have_value('30')
+    expect(minutes).to_have_value("1")
+    expect(seconds).to_have_value("30")
+    page.get_by_role("link",name="Next",exact=True).click()
+    expect(page.locator("#set_0-error")).to_contain_text("weight + duration")
+    expect(minutes).to_have_attribute("aria-invalid","true")
+    expect(weight).to_have_attribute("aria-invalid","true")
+    expect(page.locator("#workout-progress")).to_have_attribute("value","0")
+    weight.fill("0")
+    expect(page.locator("#save-status")).to_have_text("✓ Saved")
     page.get_by_label('Increase weight next time',exact=True).check()
     expect(page.locator('#save-status')).to_have_text('✓ Saved')
     expect(page.locator('#workout-progress')).to_have_attribute('value','0')
@@ -90,7 +98,7 @@ def test_combined_config_autosave_navigation_history_charts_and_csv(combined_pag
     expect(page.locator('#workout-progress')).to_have_attribute('value','1')
     page.get_by_role('button',name='Finish & Save',exact=True).click()
     expect(page.get_by_role('heading',name='Workout saved',exact=True)).to_be_visible()
-    assert '0.0 lb per hand · 1:30' in page.locator('body').inner_text()
+    assert '0.0 lb; Set 1: 1:30; Set 2: Skipped' in page.locator('body').inner_text()
     for theme in ('light','dark','auto'):
         page.goto(base+f'/settings?person_id={a}');page.select_option('#theme',theme)
         page.goto(base+f'/people/{a}/progress?range=all&exercise={e}')
@@ -107,7 +115,7 @@ def test_combined_config_autosave_navigation_history_charts_and_csv(combined_pag
     with page.expect_download() as download:page.get_by_role('button',name='Export CSV',exact=True).click()
     file=tmp_path/'combined.csv';download.value.save_as(file)
     data=list(csv.reader(StringIO(file.read_text(encoding='utf-8-sig'))))
-    assert len(data[0])==7 and data[-1][4:]==['0','1:30','2 × 6:00']
+    assert len(data[0])==8 and data[-1][4:]==['0','2 sets · 6:00 per set','1:30; ','completed; skipped']
     assert not errors
 
 
@@ -120,22 +128,24 @@ def test_historical_partial_pair_errors_correction_and_originals(combined_page,w
     page.get_by_label('Workout date',exact=True).fill('2020-01-02')
     page.get_by_role('button',name='Prepare historical workout',exact=True).click()
     group=page.get_by_role('group',name='Weighted carry',exact=True)
+    page.locator('#status_0_0').select_option('completed')
+    page.locator('#status_1_0').select_option('skipped')
     group.get_by_label('Weight (lb)',exact=True).fill('25.99')
     page.get_by_role('button',name='Save historical workout',exact=True).click()
-    expect(group.locator('#minutes_0')).to_have_attribute('aria-invalid','true')
+    expect(group.locator('#minutes_0_0')).to_have_attribute('aria-invalid','true')
     expect(group.get_by_label('Weight (lb)',exact=True)).to_have_value('25.99')
-    group.locator('#seconds_0').fill('285')
+    group.locator('#seconds_0_0').fill('285')
     page.get_by_role('button',name='Save historical workout',exact=True).click()
-    expect(page.locator('.measurement').first).to_have_text('25.9 lb per hand · 4:45')
+    expect(page.locator('ol .measurement').first).to_have_text('25.9 lb; Set 1: 4:45')
     page.get_by_role('link',name='Correct saved workout',exact=True).click()
     group=page.get_by_role('group',name='Weighted carry',exact=True)
     group.get_by_label('Weight (lb)',exact=True).fill('30.99')
-    group.locator('#minutes_0').fill('6');group.locator('#seconds_0').fill('0')
+    group.locator('#minutes_0_0').fill('6');group.locator('#seconds_0_0').fill('0')
     page.get_by_label('I confirm these corrections and understand original records are retained').check()
     page.get_by_role('button',name='Apply correction',exact=True).click()
-    expect(page.locator('.measurement').first).to_have_text('30.9 lb per hand · 6:00')
+    expect(page.locator('ol .measurement').first).to_have_text('30.9 lb; Set 1: 6:00')
     page.get_by_text('Original saved values',exact=True).click()
-    expect(page.get_by_text('Weighted carry — 25.9 lb per hand · 4:45',exact=True)).to_be_visible()
+    expect(page.get_by_text('Weighted carry — 25.9 lb; Set 1: 4:45',exact=True)).to_be_visible()
     expect(page.locator('.audit-record')).to_have_count(1)
     with database_session(root) as db:
         audits=db.execute('SELECT after_json FROM workout_corrections').fetchall()
@@ -149,7 +159,10 @@ def test_create_library_combined_and_copy_defaults_via_forms(combined_page):
     page.locator('.add-exercise summary').click()
     form=page.locator('form[data-configuration]')
     form.get_by_label('Exercise name',exact=True).fill('Weighted dead hang')
-    form.get_by_role('radio',name='Weight + Duration',exact=True).check()
+    form.locator('[name=enable_weight]').check()
+    form.locator('[name=enable_reps]').uncheck()
+    form.locator('[name=enable_duration]').check()
+    form.locator('[name=weight_basis][value=total]').check()
     form.get_by_label('Number of sets',exact=True).fill('2')
     form.get_by_label('Minutes',exact=True).fill('0');form.get_by_label('Seconds',exact=True).fill('90')
     expect(form.locator('[name=weight_meaning]')).to_have_count(0)
@@ -161,4 +174,5 @@ def test_create_library_combined_and_copy_defaults_via_forms(combined_page):
     page.get_by_role('button',name='Add library exercise',exact=True).click()
     with database_session(root) as db:
         row=db.execute('SELECT * FROM routine_exercises WHERE exercise_id=? AND routine_id=?',(definition,r)).fetchone()
-        assert (row['measurement_type'],row['target_sets'],row['target_duration_seconds'],row['weight_meaning'])==('weight_duration',2,90,'')
+        assert (row['capabilities'],row['target_sets'],row['target_duration_seconds'],row['weight_basis'])==(5,2,90,'total')
+        assert 'weight_meaning' not in row.keys()

@@ -21,7 +21,9 @@ from workout_tracker.storage import database_session
 from workout_updater.console import Console,safe_line
 from workout_updater.process_output import stream_run
 from test_phase9 import phase9_root
-from test_phase8_deletion import household,manual
+from native_workflows import mixed, past
+from workout_tracker import catalog as c
+from workout_tracker.migrations import migrate_storage
 from test_phase8_lan_browser import lan_browser
 
 pw=pytest.importorskip('playwright.sync_api')
@@ -33,11 +35,15 @@ SHOTS.mkdir(parents=True,exist_ok=True)
 def phase10_page(phase9_root):
     """Freeze only the current clock, retaining actual SQLite/HTTP browser flows."""
     root=phase9_root
-    with database_session(root,write=True) as db:
-        a,b,r,other,e=household(db)
-        old,_=manual(db,a,r,'2020-01-01',weight_0='99')
-        saved,_=manual(db,a,r,'2026-11-01',weight_0='0',seconds_1='45')
-        manual(db,a,r,'2026-11-02',weight_0='40.99')
+    migrate_storage(root, 16)
+    with database_session(root, write=True) as db:
+        a, b, r, item = mixed(db)
+        c.copy_routine(db, a, r, b, "B routine")
+        e = c.entry(db, a, r, item)["exercise_id"]
+        skipped = (None, [None] * 3)
+        past(db, a, r, "2020-01-01", (99, [12] * 3), skipped)
+        saved = past(db, a, r, "2026-11-01", (0, [12] * 3), (None, [45] * 3))
+        past(db, a, r, "2026-11-02", ("40.99", [12] * 3), skipped)
         draft,_=w.start(db,a,r,'America/Indiana/Indianapolis')
     server=make_server('127.0.0.1',0,create_app({'WORKOUT_DATA_ROOT':root,'WORKOUT_TIMEZONE':'America/Indiana/Indianapolis'}),threaded=True)
     thread=Thread(target=server.serve_forever,daemon=True);thread.start()
@@ -73,12 +79,16 @@ def test_historical_inline_errors_picker_resubmission_and_conflict(phase10_page,
     page.get_by_role('button',name='Use time',exact=True).click();expect(clock).to_have_value('14:45')
     page.get_by_role('button',name='Prepare historical workout',exact=True).click()
     path=page.url
-    page.locator('#weight_0').fill('bad');page.locator('#minutes_1').fill('1');page.locator('#seconds_1').fill('-1')
+    for i in range(2):
+        for j in range(3):
+            page.locator(f"#status_{i}_{j}").select_option("completed" if j == 0 else "skipped")
+    page.locator("#reps_0_0").fill("12")
+    page.locator('#weight_0').fill('bad');page.locator('#minutes_1_0').fill('1');page.locator('#seconds_1_0').fill('-1')
     page.locator('#increase_0').check();page.locator('#increase_1').check()
     page.get_by_role('button',name='Save historical workout',exact=True).click()
     assert page.url==path
     expect(page.locator('.error-summary')).to_be_visible();expect(page.locator('.error-summary li')).to_have_count(2)
-    for selector,value in (('#weight_0','bad'),('#minutes_1','1'),('#seconds_1','-1')):
+    for selector,value in (('#weight_0','bad'),('#minutes_1_0','1'),('#seconds_1_0','-1')):
         expect(page.locator(selector)).to_have_value(value);expect(page.locator(selector)).to_have_attribute('aria-invalid','true')
         assert page.locator(selector).get_attribute('aria-describedby')
     expect(page.locator('#increase_0')).to_be_checked();expect(page.locator('#increase_1')).to_be_checked()
@@ -86,19 +96,19 @@ def test_historical_inline_errors_picker_resubmission_and_conflict(phase10_page,
     if width==320:page.screenshot(path=str(SHOTS/'historical-inline-320.png'),full_page=True)
     # Summary appears immediately before Save in document order, even on a phone.
     assert page.locator('.error-summary').evaluate('(n)=>n.nextElementSibling.tagName')=='BUTTON'
-    page.locator('#weight_0').fill('42.56');page.locator('#seconds_1').fill('0')
+    page.locator('#weight_0').fill('42.56');page.locator('#seconds_1_0').fill('0')
     page.get_by_role('button',name='Save historical workout',exact=True).click()
-    expect(page.locator('.measurement')).to_have_text(['42.5 lb','01:00'])
+    expect(page.locator('ol .measurement')).to_have_text(['42.5 lb; Set 1: 12 reps; Set 2: Skipped; Set 3: Skipped', 'Set 1: 1:00; Set 2: Skipped; Set 3: Skipped'])
     page.get_by_role('link',name='Correct saved workout',exact=True).click()
     expect(page.get_by_label('Workout time (optional)',exact=True)).to_have_value('14:45')
     correction=page.url;other=page.context.new_page();other.goto(correction)
-    page.locator('#weight_0').fill('0');page.locator('#seconds_1').fill('0');page.locator('#minutes_1').fill('')
+    page.locator('#weight_0').fill('0');page.locator('#seconds_1_0').fill('0');page.locator('#minutes_1_0').fill('')
     page.get_by_role('button',name='Apply correction',exact=True).click()
     expect(page.locator('#weight_0')).to_have_value('0');expect(page.locator('#error-confirm')).to_be_visible()
-    expect(page.locator('#error-seconds_1')).to_be_visible()
-    page.locator('#seconds_1').fill('45');page.locator('#confirm').check()
+    expect(page.locator('#duration_1_0-error')).to_be_visible()
+    page.locator('#seconds_1_0').fill('45');page.locator('#confirm').check()
     page.get_by_role('button',name='Apply correction',exact=True).click()
-    expect(page.locator('.measurement')).to_have_text(['0.0 lb','00:45'])
+    expect(page.locator('ol .measurement')).to_have_text(['0.0 lb; Set 1: 12 reps; Set 2: Skipped; Set 3: Skipped', 'Set 1: 0:45; Set 2: Skipped; Set 3: Skipped'])
     other.locator('#weight_0').fill('99');other.locator('#confirm').check()
     with other.expect_response(lambda response:response.request.method=='POST') as response:
         other.get_by_role('button',name='Apply correction',exact=True).click()

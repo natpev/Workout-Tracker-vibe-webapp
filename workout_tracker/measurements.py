@@ -283,6 +283,10 @@ def parse(entry, values, *, complete=False, finalize=False):
         # enabled inputs, never just the first field of a combined measurement.
         if f"reps_{index}" in errors or f"duration_{index}" in errors:
             continue
+        # A malformed shared weight already has a linked field error. Avoid
+        # reporting a second missing-measurement error for every complete set.
+        if "weight" in errors and status == "completed" and not _missing(caps, 0, result):
+            continue
         if automatic:
             try:
                 inferred(

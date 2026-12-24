@@ -306,6 +306,8 @@ def test_manual_history_and_csv_effective_reps(basis_data,kind):
         rows=h.effective(db,x['a'],identity)[1]
         assert rows[0]['actual_reps']==([12,10] if kind=='weight' else None)
         assert stats.workout_total(rows)==(880 if kind=='weight' else 80 if kind=='weight_duration' else 0)
+    migrate_storage(x['root'],16)
+    with database_session(x['root']) as db:
         exported=wide_csv(db,x['a'],{},[e])
         if kind=='weight':assert 'Actual Repetitions by Set' in exported and '12; 10' in exported
         else:assert 'Actual Repetitions' not in exported

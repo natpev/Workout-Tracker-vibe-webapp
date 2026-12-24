@@ -389,12 +389,8 @@ def test_normalized_reports_csv_and_date_correction_keep_original_time(tmp_path)
         from workout_tracker.csv_export import wide_csv
         from workout_tracker import reports
 
-        text = wide_csv(db, person, {}, [r["exercise_id"] for r in rows])
-        assert (
-            "Original Exercise Duration" in text
-            and "1:00" in text
-            and "0:45; 0:45" in text
-        )
+        # Inspect the historical source directly before running the native export.
+        assert [s["actual_duration_seconds"] for s in rows[1]["sets"]] == [45,45]
         assert rows[1]["sets"][0]["actual_duration_seconds"]==45
         assert rows[1]["legacy_duration_seconds"]==60
         assert rows[1]["origins"][0]["actual_duration_seconds"]=="prescription"

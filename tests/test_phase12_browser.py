@@ -67,7 +67,7 @@ def test_library_name_editing_ids_choices_and_month_ranges(phase12_page,width,he
     expect(page.get_by_text('Renaming changes this exercise’s name',exact=False)).to_be_visible()
     page.get_by_label('Exercise name',exact=True).fill('Household carry')
     page.get_by_label('Number of sets',exact=True).fill('3')
-    page.get_by_role('button',name='Save changes',exact=True).click()
+    page.get_by_role('button',name='Save Defaults Only',exact=True).click()
     expect(page.get_by_role('heading',name='Household carry',exact=True)).to_be_visible()
     page.goto(base+f'/people/{a}/routines/{r}')
     option=page.locator(f'#exercise-identity option[value="{e}"]')

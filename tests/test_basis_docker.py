@@ -38,6 +38,7 @@ with patch('workout_tracker.final_schema.upgrade_final',side_effect=RuntimeError
     assert (root/'config/active.json').read_bytes()==manifest and x['original'].read_bytes()==x['source']
     run_storage(root,'-m','workout_tracker','migrate-storage','--data-root','/var/lib/workout-tracker','--target-version','10','--confirm-upgrade')
     assert (root/'config/active.json').read_bytes()!=manifest and x['original'].read_bytes()==x['source']
+    run_storage(root,'-m','workout_tracker','migrate-storage','--data-root','/var/lib/workout-tracker','--target-version','16','--confirm-upgrade')
     script=f"""
 from uuid import uuid4
 from workout_tracker.storage import database_session
@@ -57,9 +58,9 @@ assert backup(root,uuid4().hex)['status']=='verified'
         try:
             deadline=time.monotonic()+20
             while True:
-                result=docker('exec',container,'python','-c',"import json,urllib.request; r=json.load(urllib.request.urlopen('http://127.0.0.1:8000/health/ready',timeout=2)); assert r==dict(status='ready',app_version='1.4.0',schema_version=10)",check=False)
+                result=docker('exec',container,'python','-c',"import json,urllib.request; r=json.load(urllib.request.urlopen('http://127.0.0.1:8000/health/ready',timeout=2)); assert r==dict(status='ready',app_version='1.4.0',schema_version=16)",check=False)
                 if not result.returncode:break
-                if time.monotonic()>deadline:pytest.fail('Schema-10 image did not become ready: '+result.stderr)
+                if time.monotonic()>deadline:pytest.fail('Schema-16 image did not become ready: '+result.stderr)
                 time.sleep(.2)
             probe=f"""
 import urllib.request,csv,io

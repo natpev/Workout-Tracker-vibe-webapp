@@ -1,0 +1,82 @@
+# SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
+"""Native fixtures for browser and HTTP tests. Supply every result explicitly."""
+
+from workout_tracker import catalog, history
+from workout_tracker.historical_forms import values_for_rows
+from workout_tracker.presentation import clock
+
+
+def mixed(db):
+    """Two people, one independent routine, two shared definitions."""
+    owner = catalog.create_person(db, "A")
+    other = catalog.create_person(db, "B")
+    routine = catalog.create_routine(db, owner, "Mixed")
+    item = catalog.add_entry(
+        db,
+        owner,
+        routine,
+        dict(
+            name="Bench",
+            capabilities=3,
+            target_sets="3",
+            target_reps="12",
+            weight_basis="per_side",
+            notes="Original note",
+        ),
+    )
+    catalog.add_entry(
+        db,
+        owner,
+        routine,
+        dict(name="Plank", capabilities=4, target_sets="3", seconds="45"),
+    )
+    return owner, other, routine, item
+
+
+def past(db, person, routine, day, *measurements):
+    """Each exercise is (weight, reps or seconds by set). None means skipped."""
+    form = history.prepare(
+        db, person, routine, dict(workout_date=day, workout_time=""), "UTC"
+    )
+    _, rows = history.prepared(db, person, form)
+    values = {}
+    for i, (row, (weight, results)) in enumerate(zip(rows, measurements, strict=True)):
+        if weight is not None:
+            values[f"weight_{i}"] = str(weight)
+        assert len(results) == row["target_sets"]
+        for j, value in enumerate(results):
+            values[f"status_{i}_{j}"] = "skipped" if value is None else "completed"
+            if value is not None:
+                field = {3: "reps", 4: "seconds", 5: "seconds"}[row["capabilities"]]
+                values[f"{field}_{i}_{j}"] = str(value)
+    return history.complete_historical(db, person, form, values)
+
+
+def correction(db, person, identity, **changes):
+    parent, rows = history.effective(db, person, identity)
+    values = values_for_rows(parent, rows, True, clock)
+    values.update(confirm="yes", **changes)
+    return values
+
+
+def carry(db):
+    """Combined exercise with one matching Library and routine prescription."""
+    owner = catalog.create_person(db, "A")
+    other = catalog.create_person(db, "B")
+    routine = catalog.create_routine(db, owner, "Carry")
+    exercise = catalog.create_definition(
+        db,
+        owner,
+        "Weighted carry",
+        dict(
+            capabilities=5,
+            target_sets="1",
+            minutes="6",
+            weight_basis="per_side",
+            notes="Walk steadily",
+        ),
+    )
+    item = catalog.add_entry(
+        db, owner, routine, dict(exercise_id=exercise, use_library_defaults="yes")
+    )
+    return owner, other, routine, exercise, item

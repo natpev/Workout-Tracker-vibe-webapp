@@ -16,7 +16,8 @@ from workout_tracker import create_app,catalog as c,history as h,workouts as w,p
 from workout_tracker.storage import database_session
 from workout_updater.release_notes import read_notes
 from workout_updater.engine import Engine,UpdateError
-from test_combined import phase11_root,phase9_root,seed
+from test_combined import phase11_root,phase9_root
+from native_workflows import carry
 from test_phase8_deletion import manual,token
 from test_phase8_updater import fixture,REPO
 
@@ -25,10 +26,12 @@ from test_phase8_updater import fixture,REPO
 def phase12_data(phase11_root):
     """One completed paired workout freezes names/settings before Library edits."""
     root=phase11_root
+    from workout_tracker.migrations import migrate_storage
+    migrate_storage(root, 16)
     with database_session(root,write=True) as db:
-        a,b,r,e,item=seed(db)
-        saved,_=manual(db,a,r,'2020-01-01',weight_0='20',seconds_0='360')
-        other=c.create_definition(db,a,'Existing name')
+        a,b,r,e,item=carry(db)
+        saved,_=manual(db,a,r,'2020-01-01',weight_0='20',seconds_0_0='360',status_0_0='completed')
+        other=c.create_definition(db,a,'Existing name',dict(capabilities=2,target_sets='2',target_reps='15'))
     client=create_app({'TESTING':True,'WORKOUT_DATA_ROOT':root,'WORKOUT_TIMEZONE':'America/Indiana/Indianapolis'}).test_client()
     return root,client,a,b,r,e,item,saved,other
 
@@ -36,7 +39,7 @@ def phase12_data(phase11_root):
 def form_values(page,**changes):
     """Submit a valid combined preset with server-issued CSRF/revision tokens."""
     revision=re.search(r'name="revision" value="([^"]+)"',page.get_data(as_text=True))[1]
-    values=dict(csrf_token=token(page),revision=revision,name='Renamed carry',measurement_type='weight_duration',target_sets='2',minutes='1',seconds='30',unit='lb',weight_meaning='total weight',notes='New default')
+    values=dict(csrf_token=token(page),revision=revision,name='Renamed carry',capabilities='5',target_sets='2',minutes='1',seconds='30',unit='lb',weight_basis='per_side',notes='New default')
     values.update(changes);return values
 
 
@@ -75,7 +78,7 @@ def test_duplicate_invalid_and_stale_library_edits_roll_back(phase12_data):
     assert result.status_code==400 and b'Typed name' in result.data and b'value="bad"' in result.data
     assert client.post(path,data=form_values(page)).status_code==303
     stale=client.post(path,data=form_values(page,name='Stale name'))
-    assert stale.status_code==400 and b'changed; reload' in stale.data
+    assert stale.status_code==409 and b'changed; reload' in stale.data
     with database_session(root) as db:assert c.definition(db,a,e)['name']=='Renamed carry'
 
 

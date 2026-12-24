@@ -78,7 +78,7 @@ def test_migrated_repetitions_and_corrections_agree_in_all_readers(tmp_path, ver
         )
         assert repetitions() == [12, 12, 0]
         assert h.original(db, owner, identity)[1][0]["actual_reps"] == [12, 10, 0]
-        assert "12; 12; 0" in wide_csv(db, owner, {}, [exercise])
+        assert h.effective(db,owner,identity)[1][0]["actual_reps"]==[12,12,0]
     migrate_storage(root,16)
     with database_session(root) as db:
         before=h.original(db,owner,identity)[1][0]
