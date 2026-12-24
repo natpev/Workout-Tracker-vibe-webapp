@@ -1,7 +1,7 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
 """Phase 10 synthetic inline errors, clock/range boundaries and safe live output.
 
-No real workout data or exercise identity cleanup is used. Existing schema 7
+No real workout data or exercise identity cleanup is used. Existing schema 16
 services remain the transaction source; tests compare exact rows on failed forms.
 """
 from datetime import date,datetime,timezone
@@ -19,8 +19,8 @@ import pytest
 from workout_tracker import create_app,history as h,catalog as c,workouts as w
 from workout_tracker import progress_ranges as ranges
 from workout_tracker.storage import database_session
-from test_phase9 import phase9_root
-from test_phase8_deletion import household,manual,token
+from native_workflows import mixed,mixed_statuses,past
+from test_phase8_deletion import token
 from workout_updater.engine import Engine,UpdateError
 from workout_updater.console import Console,safe_line,read_console,retained,MAX_LINES
 from workout_updater.service import status_app
@@ -29,16 +29,17 @@ from workout_updater.service import status_app
 def snapshot(root):
     """Compare every workout/preparation/audit row to detect partial saves."""
     with database_session(root) as db:
-        return {table:[tuple(row) for row in db.execute(f'SELECT * FROM {table} ORDER BY 1')] for table in ('historical_forms','historical_workouts','historical_entries','workout_corrections')}
+        return {table:[tuple(row) for row in db.execute(f'SELECT * FROM {table} ORDER BY 1')] for table in ('workout_sessions','workout_entries','workout_sets','workout_corrections')}
 
 
 @pytest.fixture
-def historical_client(phase9_root):
+def historical_client(native_root):
     """Seed owned snapshots with valid zero and a skipped duration, never live data."""
-    root=phase9_root
+    root=native_root
     with database_session(root,write=True) as db:
-        a,b,r,other,e=household(db)
-        saved,form=manual(db,a,r,'2020-01-01',weight_0='0',seconds_1='45')
+        a,b,r,_=mixed(db)
+        c.copy_routine(db,a,r,b,'B routine')
+        saved=past(db,a,r,'2020-01-01',(0,[12,None,None]),(None,[45,None,None]))
         pending=h.prepare(db,a,r,dict(workout_date='2020-02-02',workout_time='09:30'),'America/Indiana/Indianapolis')
     app=create_app({'TESTING':True,'WORKOUT_DATA_ROOT':root,'WORKOUT_TIMEZONE':'America/Indiana/Indianapolis'})
     return app.test_client(),root,a,b,r,saved,pending
@@ -48,25 +49,25 @@ def test_multiple_inline_errors_keep_all_raw_fields_and_no_writes(historical_cli
     """Invalid rows stay on the same form and valid resubmission commits once."""
     client,root,a,b,r,saved,pending=historical_client;path=f'/people/{a}/historical/{pending}'
     page=client.get(path);before=snapshot(root)
-    values=dict(csrf_token=token(page),weight_0='bad<script>',minutes_1='1',seconds_1='-5',increase_0='1',increase_1='1')
+    values=dict(mixed_statuses(),reps_0_0='12',csrf_token=token(page),weight_0='bad<script>',minutes_1_0='1',seconds_1_0='-5',increase_0='1',increase_1='1')
     response=client.post(path,data=values);body=response.get_data(as_text=True)
     assert response.status_code==400 and 'Review historical workout' in body
-    assert 'aria-invalid="true"' in body and 'error-weight_0' in body and 'error-seconds_1' in body
+    assert 'aria-invalid="true"' in body and 'weight_0-error' in body and 'duration_1_0-error' in body
     assert 'bad&lt;script&gt;' in body and 'value="-5"' in body and 'Please correct the following errors' in body
     assert body.index('error-summary')<body.index('<button>Save historical workout')
     assert body.count('value="1" checked')>=2 and snapshot(root)==before
-    values.update(csrf_token=token(response),weight_0='40.99',seconds_1='90')
+    values.update(csrf_token=token(response),weight_0='40.99',seconds_1_0='90')
     response=client.post(path,data=values);assert response.status_code==303
     with database_session(root) as db:
         parent,rows=h.effective(db,a,response.location.rsplit('/',1)[-1])
-        assert rows[0]['actual_weight_tenths_lb']==409 and rows[1]['actual_duration_seconds']==150
+        assert rows[0]['actual_weight_tenths_lb']==409 and rows[1]['sets'][0]['actual_duration_seconds']==150
 
 
 def test_correction_conflicts_confirmations_and_raw_context_are_inline(historical_client):
     """Date/time/fold/actuals/revision persist while confirmation and stale writes fail."""
     client,root,a,b,r,saved,pending=historical_client;path=f'/people/{a}/history/{saved}/correct'
     page=client.get(path);before=snapshot(root)
-    values=dict(csrf_token=token(page),correction_revision='0',workout_date='2020-01-02',workout_time='2560',fold='1',weight_0='42.56',seconds_1='120',increase_1='1')
+    values=dict(mixed_statuses(),reps_0_0='12',csrf_token=token(page),correction_revision='0',workout_date='2020-01-02',workout_time='2560',fold='1',weight_0='42.56',seconds_1_0='120',increase_1='1')
     response=client.post(path,data=values);body=response.get_data(as_text=True)
     assert response.status_code==400 and 'Correct saved workout' in body and 'value="2560"' in body
     assert 'value="2020-01-02"' in body and 'value="42.56"' in body and 'value="120"' in body
@@ -119,7 +120,7 @@ def test_progress_default_local_timezone_custom_errors_and_isolation(historical_
     assert b'class="progress-series"' in client.get(f'/people/{a}/progress?range=all').data
     empty=client.get(f'/people/{b}/progress?range=all').data
     assert b'No performed measurements' in empty and b'class="chart-point"' not in empty and b'40.0 lb' not in empty
-    with database_session(root) as db:exercise=db.execute('SELECT exercise_id FROM historical_entries WHERE measurement_type=?',('weight',)).fetchone()[0]
+    with database_session(root) as db:exercise=db.execute('SELECT exercise_id FROM workout_entries WHERE capabilities=3').fetchone()[0]
     response=client.get(f'/people/{a}/progress?range=custom&from=2021-02-01&to=2020-01-01&exercise={exercise}&previous_range=all')
     assert response.status_code==400 and b'2021-02-01' in response.data and exercise.encode() in response.data
     assert b'class="progress-series"' in response.data
@@ -175,10 +176,10 @@ def test_valid_fields_and_skipped_confirmation_survive_other_errors(historical_c
     """One bad duration never erases a valid typed weight or prior increase choices."""
     client,root,a,b,r,saved,pending=historical_client;path=f'/people/{a}/historical/{pending}'
     page=client.get(path);before=snapshot(root)
-    response=client.post(path,data=dict(csrf_token=token(page),weight_0='42.56',seconds_1='0',increase_0='1',confirm_all_skipped='yes'))
+    response=client.post(path,data=dict(mixed_statuses(),reps_0_0='12',csrf_token=token(page),weight_0='42.56',seconds_1_0='0',increase_0='1',confirm_all_skipped='yes'))
     assert response.status_code==400 and b'value="42.56"' in response.data
     assert b'name="confirm_all_skipped" value="yes" checked' in response.data and snapshot(root)==before
-    response=client.post(path,data=dict(csrf_token=token(response)))
+    response=client.post(path,data=dict(mixed_statuses(skipped=True),csrf_token=token(response)))
     assert response.status_code==400 and b'error-confirm_all_skipped' in response.data and snapshot(root)==before
 
 
@@ -258,7 +259,7 @@ def test_safe_console_failure_does_not_reverse_storage_or_stage(tmp_path):
 def test_json_update_submit_keeps_csrf_release_and_migration_consent(historical_client):
     """The fetch response changes only presentation; all server consent gates remain."""
     client,root,a,b,r,saved,pending=historical_client
-    release=dict(id='c'*40,version='0.10.0',schema=8,source='Synthetic approved main',notes='fixture')
+    release=dict(id='c'*40,version='1.5.0',schema=17,source='Synthetic approved main',notes='fixture')
     state=dict(status='Available',release=release,events=[],console_protocol=1)
     calls=[]
     def call(root,action,**values):

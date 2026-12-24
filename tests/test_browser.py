@@ -20,9 +20,9 @@ playwright = pytest.importorskip("playwright.sync_api", reason="Install requirem
 
 
 @pytest.fixture
-def browser_page(phase2_root):
+def browser_page(native_root):
     """Serve a disposable application and reliably close its browser and server."""
-    root = phase2_root
+    root = native_root
     server = make_server("127.0.0.1", 0, create_app({"WORKOUT_DATA_ROOT": root}))
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -90,9 +90,9 @@ def test_storage_denied_and_invalid_saved_theme(browser_page):
 
 
 @pytest.fixture
-def management_page(phase2_root):
-    """Serve an actual schema-2 management app with its private fixture key."""
-    server = make_server("127.0.0.1", 0, create_app({"WORKOUT_DATA_ROOT": phase2_root}))
+def management_page(native_root):
+    """Serve an actual schema-16 management app with its private fixture key."""
+    server = make_server("127.0.0.1", 0, create_app({"WORKOUT_DATA_ROOT": native_root}))
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -124,24 +124,33 @@ def test_management_workflow_modes_order_copy_and_phone_layout(management_page):
     source = page.url
     form = page.locator("[data-configuration]")
     form.get_by_label("New exercise name (when not reusing)").fill("Plank")
-    # Native radios provide a segmented control with keyboard arrow navigation.
-    form.get_by_role("radio", name="Weight", exact=True).focus()
-    page.keyboard.press("ArrowRight")
-    expect(form.get_by_role("radio", name="Time", exact=True)).to_be_checked()
-    expect(form.locator('[data-fields="weight"]')).to_be_hidden()
+    # Keyboard activation switches target fields without moving focus.
+    duration = form.get_by_role("checkbox", name="Duration", exact=True)
+    duration.focus()
+    page.keyboard.press("Space")
+    expect(duration).to_be_checked()
+    expect(form.locator('[data-capability-fields="1"]')).to_be_hidden()
     form.get_by_label("Minutes", exact=True).fill("1")
     form.get_by_label("Seconds", exact=True).fill("5")
     form.get_by_label("Exercise notes (optional)").fill("Keep steady")
     form.get_by_role("button", name="Add exercise", exact=True).click()
-    expect(page.get_by_text("Time · 3 sets × 1 min 5 sec", exact=True)).to_be_visible()
+    expect(page.get_by_text("3 sets · 1:05 target per set", exact=True)).to_be_visible()
     page.get_by_role("link", name="Plank", exact=True).click()
     expect(page.get_by_label("Seconds", exact=True)).to_have_value("5")
-    page.get_by_role("radio", name="Weight", exact=True).check()
+    page.locator('[name=enable_weight]').check()
+    page.locator('[name=enable_reps]').check()
+    page.locator('[name=enable_duration]').uncheck()
+    page.locator('[name=weight_basis][value=total]').check()
     page.get_by_label("Target repetitions per set").fill("12")
     page.get_by_role("button", name="Save exercise settings").click()
-    expect(page.get_by_text("Weight · 3 sets × 12 reps · pounds", exact=True)).to_be_visible()
+    page.locator('[name=confirm]').check()
+    page.get_by_role("button", name="Confirm measurement-type correction").click()
+    expect(page.get_by_text("3 sets × 12 target reps", exact=True)).to_be_visible()
     form = page.locator("[data-configuration]")
     form.get_by_label("New exercise name (when not reusing)").fill("Bench")
+    form.locator('[name=enable_weight]').check()
+    form.locator('[name=enable_reps]').check()
+    form.locator('[name=weight_basis][value=total]').check()
     form.get_by_role("button", name="Add exercise", exact=True).click()
     page.get_by_role("button", name="Move Bench up", exact=True).click()
     expect(page.locator("h4")).to_have_text(["Bench", "Plank"])
@@ -156,6 +165,7 @@ def test_management_workflow_modes_order_copy_and_phone_layout(management_page):
     page.goto(address+'/people')
     page.get_by_label("Name", exact=True).fill("Sam")
     page.get_by_role("button", name="Add person", exact=True).click()
+    page.goto(page.url.split("?")[0] + "?manage=1")
     page.get_by_label("Source routine", exact=True).select_option(label="Alex / Strength")
     page.get_by_label("Name for the copy", exact=True).fill("Independent")
     page.get_by_role("button", name="Copy routine", exact=True).click()
@@ -167,7 +177,8 @@ def test_management_workflow_modes_order_copy_and_phone_layout(management_page):
     page.locator('.library-exercise').filter(has=page.get_by_role('heading',name='Bench',exact=True)).get_by_role('link',name='Edit Defaults',exact=True).click()
     rename_form = page.locator('form[data-configuration]') if page.locator('form[data-configuration]').count() else page.locator('form')
     rename_form.get_by_label("Exercise name", exact=True).fill("Copy bench")
-    rename_form.get_by_role("button", name="Save changes").click()
+    rename_form.get_by_role("button", name="Save Defaults Only").click()
     page.goto(source)
-    expect(page.locator("h4")).to_have_text(["Bench", "Plank"])
+    # Copies share the definition ID and its name. Routine targets stay independent.
+    expect(page.locator("h4")).to_have_text(["Copy bench", "Plank"])
     assert errors == []

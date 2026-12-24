@@ -1,5 +1,5 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
-"""Chromium history workflow uses loopback Flask and disposable schema 4 only.
+"""Chromium history workflow uses loopback Flask and disposable schema 16 only.
 
 Browser forms exercise server validation, independent historical completion,
 append-only corrections, local SVG charts, filters, themes and phone layout.
@@ -12,21 +12,20 @@ from threading import Thread
 import pytest
 from werkzeug.serving import make_server
 
-from workout_tracker import create_app, catalog as c, workouts as w
+from workout_tracker import create_app, workouts as w
+from native_workflows import mixed
 from workout_tracker.storage import database_session
 
 pw=pytest.importorskip('playwright.sync_api')
 
 
 @pytest.fixture
-def history_page(phase4_root):
+def history_page(native_root):
     """Serve one person's routine alongside an active draft to verify independence."""
-    with database_session(phase4_root,write=True) as db:
-        person=c.create_person(db,'History fixture');routine=c.create_routine(db,person,'Mixed')
-        c.add_entry(db,person,routine,dict(name='Bench',measurement_type='weight',target_sets='3',target_reps='12',notes='Original note'))
-        c.add_entry(db,person,routine,dict(name='Plank',measurement_type='time',target_sets='3',minutes='0',seconds='45'))
+    with database_session(native_root,write=True) as db:
+        person, _, routine, _ = mixed(db)
         draft,_=w.start(db,person,routine,'UTC')
-    server=make_server('127.0.0.1',0,create_app({'WORKOUT_DATA_ROOT':phase4_root,'WORKOUT_TIMEZONE':'UTC'}))
+    server=make_server('127.0.0.1',0,create_app({'WORKOUT_DATA_ROOT':native_root,'WORKOUT_TIMEZONE':'UTC'}))
     thread=Thread(target=server.serve_forever,daemon=True);thread.start()
     try:
         with pw.sync_playwright() as manager:
@@ -36,7 +35,7 @@ def history_page(phase4_root):
                 page=context.new_page()
                 address=f'http://127.0.0.1:{server.server_port}'
                 page.goto(address+f'/people/{person}/history')
-                yield page,address,person,draft,phase4_root
+                yield page,address,person,draft,native_root
             finally: browser.close()
     finally:
         server.shutdown();thread.join(timeout=5);server.server_close()
@@ -52,12 +51,16 @@ def test_historical_entry_correction_charts_filters_themes_and_snapshot(history_
     page.get_by_label('Workout date',exact=True).fill('2020-01-02')
     page.get_by_role('button',name='Prepare historical workout',exact=True).click()
     expect(page.get_by_role('heading',name='Review historical workout',exact=True)).to_be_visible()
+    for i in range(2):
+        for j in range(3):
+            page.locator(f"#status_{i}_{j}").select_option("completed" if j==0 else "skipped")
+    page.locator("#reps_0_0").fill("10")
     page.get_by_label('Weight (lb)',exact=True).fill('40.99')
-    page.get_by_label('Minutes',exact=True).fill('1')
-    page.get_by_label('Seconds',exact=True).fill('5')
+    page.locator('#minutes_1_0').fill('1')
+    page.locator('#seconds_1_0').fill('5')
     page.get_by_role('button',name='Save historical workout',exact=True).click()
     expect(page.get_by_role('heading',name='Mixed — saved workout',exact=True)).to_be_visible()
-    expect(page.locator('.measurement')).to_have_text(['40.9 lb','01:05'])
+    expect(page.locator('ol .measurement')).to_have_text(['40.9 lb; Set 1: 10 reps; Set 2: Skipped; Set 3: Skipped', 'Set 1: 1:05; Set 2: Skipped; Set 3: Skipped'])
     detail=page.url
     page.get_by_role('link',name='Correct saved workout',exact=True).click()
     correction=page.url
@@ -66,7 +69,7 @@ def test_historical_entry_correction_charts_filters_themes_and_snapshot(history_
     page.get_by_label('Workout date',exact=True).fill('2021-02-03')
     page.get_by_label('I confirm these corrections and understand original records are retained').check()
     page.get_by_role('button',name='Apply correction',exact=True).click()
-    expect(page.locator('.measurement')).to_have_text(['0.0 lb','01:05'])
+    expect(page.locator('ol .measurement')).to_have_text(['0.0 lb; Set 1: 10 reps; Set 2: Skipped; Set 3: Skipped', 'Set 1: 1:05; Set 2: Skipped; Set 3: Skipped'])
     expect(page.get_by_text('Correction 1',exact=False)).to_be_visible()
     other.get_by_label('Weight (lb)',exact=True).fill('99')
     other.get_by_label('I confirm these corrections and understand original records are retained').check()
@@ -98,7 +101,7 @@ def test_historical_entry_correction_charts_filters_themes_and_snapshot(history_
     expect(page.locator('.history-record')).to_have_count(1)
     with database_session(root) as db:
         assert w.active(db,person)['id']==draft
-        assert db.execute('SELECT count(*) FROM historical_workouts').fetchone()[0]==1
+        assert db.execute("SELECT count(*) FROM workout_sessions WHERE status='completed'").fetchone()[0]==1
         assert db.execute('SELECT count(*) FROM workout_corrections').fetchone()[0]==1
     assert errors==[]
     assert all(url.startswith(address) for url in requests)
@@ -110,9 +113,11 @@ def test_skipped_historical_confirmation_and_chart_exclusion(history_page):
     page.get_by_role('link',name='Enter historical workout',exact=True).click()
     page.get_by_label('Workout date',exact=True).fill('2020-01-01')
     page.get_by_role('button',name='Prepare historical workout',exact=True).click()
-    page.get_by_label('Confirm saving an entirely skipped workout, if all measurements are blank').check()
+    for status in page.locator('[data-set-status]').all():
+        status.select_option('skipped')
+    page.get_by_label('Confirm saving an entirely skipped workout').check()
     page.get_by_role('button',name='Save historical workout',exact=True).click()
-    expect(page.locator('.measurement')).to_have_text(['Skipped','Skipped'])
+    expect(page.locator('ol .measurement')).to_have_text(['Set 1: Skipped; Set 2: Skipped; Set 3: Skipped']*2)
     page.get_by_role('link',name='Progress',exact=True).click()
     page.get_by_role('button',name='All Time',exact=True).click()
     expect(page.locator('.progress-series')).to_have_count(2)

@@ -9,15 +9,14 @@ import pytest
 from workout_tracker import create_app, catalog as c, history as h, workouts as w, deletions
 from workout_tracker.routine_listing import selectable_routines, completion_label
 from workout_tracker.storage import database_session
-from test_phase9 import phase9_root
 from test_routine_listing import routine, historical
-from test_history import correction_payload
+from native_workflows import correction as correction_payload
 from test_phase8_deletion import approval
 
 
-def test_card_dates_match_sorting_and_ignore_unsaved_workouts(phase9_root):
+def test_card_dates_match_sorting_and_ignore_unsaved_workouts(native_root):
     """Late-entered older dates, drafts and discarded/prepared sessions never win."""
-    root = phase9_root
+    root = native_root
     with database_session(root, write=True) as db:
         person = c.create_person(db, 'Dates')
         recent, old, never = [routine(db, person, name) for name in ('Recent', 'Old', 'Never')]
@@ -43,9 +42,9 @@ def test_card_dates_match_sorting_and_ignore_unsaved_workouts(phase9_root):
         assert '\n'.join(db.iterdump()) == before
 
 
-def test_person_copies_and_deleted_routine_dates_are_independent(phase9_root):
+def test_person_copies_and_deleted_routine_dates_are_independent(native_root):
     """Same names/shared exercise IDs cannot transfer dates to a new routine ID."""
-    with database_session(phase9_root, write=True) as db:
+    with database_session(native_root, write=True) as db:
         a, b = c.create_person(db, 'A'), c.create_person(db, 'B')
         original = routine(db, a, 'Shared name')
         historical(db, a, original, '2026-11-06')
@@ -61,9 +60,9 @@ def test_person_copies_and_deleted_routine_dates_are_independent(phase9_root):
         assert len(cards) == 1 and cards[0]['id'] == same_copy and cards[0]['last_completed_date'] is None
 
 
-def test_corrected_date_and_multiple_completions_use_same_winning_record(phase9_root):
+def test_corrected_date_and_multiple_completions_use_same_winning_record(native_root):
     """Moving one workout earlier exposes the routine's next latest completion."""
-    with database_session(phase9_root, write=True) as db:
+    with database_session(native_root, write=True) as db:
         person = c.create_person(db, 'Dates')
         a, b = routine(db, person, 'A'), routine(db, person, 'B')
         saved = historical(db, person, a, '2026-11-06', '12:00')

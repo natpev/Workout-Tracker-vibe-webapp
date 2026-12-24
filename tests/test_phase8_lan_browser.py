@@ -1,7 +1,7 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
 """Real passwordless HTTP browser, restricted Unix controls and independent status.
 
-Synthetic schema-6 data only. Remote Git/install work is simulated; actual HTTP,
+Synthetic schema-16 data only. Remote Git/install work is simulated; actual HTTP,
 CSRF, Unix sockets, peer UID, SQLite deletions and web interruption are exercised.
 """
 import json
@@ -19,19 +19,21 @@ from workout_tracker.migrations import migrate_storage
 from workout_tracker.update_client import call
 from workout_updater.engine import Engine,write_json
 from workout_updater.service import status_app,UnixServer,Handler,Controller
-from test_phase8_deletion import household,approval
+from native_workflows import mixed, past
+from workout_tracker import catalog
 
 pw=pytest.importorskip('playwright.sync_api')
 
 
 @pytest.fixture
-def lan_browser(phase4_root,tmp_path):
+def lan_browser(native_root,tmp_path):
     """Start two independent loopback HTTP servers with no accounts or TLS setup."""
-    data=phase4_root;migrate_storage(data,6)
+    data=native_root
     with database_session(data,write=True) as db:
-        a,b,r,other,e=household(db)
-        form=h.prepare(db,a,r,dict(workout_date='2020-01-01',workout_time=''),'UTC')
-        saved=h.complete_historical(db,a,form,{'weight_0':'40','minutes_1':'0','seconds_1':'45'})
+        a,b,r,item=mixed(db)
+        other=catalog.copy_routine(db,a,r,b,"B routine")
+        e=catalog.entry(db,a,r,item)["exercise_id"]
+        saved=past(db,a,r,"2020-01-01",(40,[12]*3),(None,[45]*3))
     preferences.set_color(data,a,'purple');preferences.set_color(data,b,'teal')
     root=tmp_path/'host';(root/'updater').mkdir(parents=True)
     engine=Engine(root);engine.data=data

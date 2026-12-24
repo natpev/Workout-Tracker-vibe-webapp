@@ -1,5 +1,5 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
-"""History HTTP integration tests use signed cookies and disposable schema 4.
+"""History HTTP integration tests use signed cookies and disposable schema 16.
 
 Browser forms -> CSRF/ownership -> prepared snapshots/atomic completion/audit.
 Tests inspect actual saved rows, filtering, charts and native protection triggers.
@@ -7,7 +7,8 @@ Tests inspect actual saved rows, filtering, charts and native protection trigger
 
 import re
 
-from workout_tracker import catalog as c, workouts as w
+from workout_tracker import workouts as w
+from native_workflows import mixed,mixed_statuses
 from workout_tracker.storage import database_session
 
 
@@ -21,22 +22,19 @@ def token(response):
 def setup(root):
     """Build a synthetic mixed routine and another household person."""
     with database_session(root,write=True) as db:
-        a,b=c.create_person(db,'Fixture'),c.create_person(db,'Other')
-        r=c.create_routine(db,a,'Mixed')
-        c.add_entry(db,a,r,dict(name='Bench',measurement_type='weight',target_sets='3',target_reps='12',notes='Snapshot note'))
-        c.add_entry(db,a,r,dict(name='Plank',measurement_type='time',target_sets='3',minutes='0',seconds='45'))
+        a,b,r,_ = mixed(db, ("Fixture", "Other"), note="Snapshot note")
     return a,b,r
 
 
-def test_historical_history_charts_corrections_and_ownership(phase4_app,phase4_root):
+def test_historical_history_charts_corrections_and_ownership(native_app,native_root):
     """Complete backdated form, filter/open it, append a correction and read effective views."""
-    client=phase4_app.test_client();a,b,r=setup(phase4_root)
+    client=native_app.test_client();a,b,r=setup(native_root)
     start=f'/people/{a}/historical'
     response=client.post(start,data=dict(csrf_token=token(client.get(start)),routine_id=r,workout_date='2020-01-01',workout_time=''))
     assert response.status_code==303
     review=response.location;form=client.get(review)
     assert b'Review historical workout' in form.data and b'Time unknown' in form.data
-    payload=dict(csrf_token=token(form),weight_0='40.99',minutes_1='0',seconds_1='45')
+    payload=dict(mixed_statuses(),reps_0_0='12',csrf_token=token(form),weight_0='40.99',minutes_1_0='0',seconds_1_0='45')
     saved=client.post(review,data=payload)
     assert saved.status_code==303
     assert client.post(review,data=payload).location==saved.location
@@ -53,7 +51,7 @@ def test_historical_history_charts_corrections_and_ownership(phase4_app,phase4_r
     assert b'Highest logged weight' in charts.data and b'Longest logged duration' in charts.data
     assert b'40.9 lb' in charts.data and b'0:45' in charts.data
     correction=detail+'/correct';page=client.get(correction)
-    values=dict(csrf_token=token(page),correction_revision='0',workout_date='2021-02-03',workout_time='',weight_0='42.56',minutes_1='1',seconds_1='5')
+    values=dict(mixed_statuses(),reps_0_0='12',csrf_token=token(page),correction_revision='0',workout_date='2021-02-03',workout_time='',weight_0='42.56',minutes_1_0='1',seconds_1_0='5')
     assert client.post(correction,data=values).status_code==400
     values['confirm']='yes'
     assert client.post(correction,data=values).status_code==303
@@ -65,28 +63,28 @@ def test_historical_history_charts_corrections_and_ownership(phase4_app,phase4_r
     assert b'42.5 lb' in client.get(f'/people/{a}/progress?from=2021-01-01').data
 
 
-def test_manual_does_not_replace_draft_and_completed_bookmark_uses_corrections(phase4_app,phase4_root):
+def test_manual_does_not_replace_draft_and_completed_bookmark_uses_corrections(native_app,native_root):
     """Native completion remains protected while its legacy confirmation shows effective values."""
-    client=phase4_app.test_client();a,_,r=setup(phase4_root)
-    with database_session(phase4_root,write=True) as db:
+    client=native_app.test_client();a,_,r=setup(native_root)
+    with database_session(native_root,write=True) as db:
         identity,_=w.start(db,a,r,'UTC');entry=w.entries(db,a,identity)[0]
-        w.finish(db,a,identity,dict(revision='0',entry_id=entry['id'],current_position='0',weight='0'))
+        w.finish(db,a,identity,dict(revision='0',entry_id=entry['id'],current_position='0',automatic_sets='yes',weight='0',reps_0='12'))
         draft,_=w.start(db,a,r,'UTC')
     correct=f'/people/{a}/history/{identity}/correct'
     page=client.get(correct)
-    with database_session(phase4_root) as db:
+    with database_session(native_root) as db:
         from workout_tracker.history import effective
         parent,_=effective(db,a,identity)
-    payload=dict(csrf_token=token(page),correction_revision='0',confirm='yes',workout_date=parent['workout_date'],workout_time=parent['workout_time'],weight_0='50')
+    payload=dict(mixed_statuses(),status_1_0='skipped',reps_0_0='12',csrf_token=token(page),correction_revision='0',confirm='yes',workout_date=parent['workout_date'],workout_time=parent['workout_time'],weight_0='50')
     assert client.post(correct,data=payload).status_code==303
     assert b'50.0 lb' in client.get(f'/people/{a}/workouts/{identity}').data
     start=f'/people/{a}/historical';page=client.get(start)
     response=client.post(start,data=dict(csrf_token=token(page),routine_id=r,workout_date='2020-01-01'))
     page=client.get(response.location)
-    skipped=client.post(response.location,data=dict(csrf_token=token(page)))
+    skipped=client.post(response.location,data=dict(mixed_statuses(skipped=True),csrf_token=token(page)))
     assert skipped.status_code==400
-    result=client.post(response.location,data=dict(csrf_token=token(page),confirm_all_skipped='yes'))
+    result=client.post(response.location,data=dict(mixed_statuses(skipped=True),csrf_token=token(page),confirm_all_skipped='yes'))
     assert result.status_code==303
-    with database_session(phase4_root) as db:
+    with database_session(native_root) as db:
         assert w.active(db,a)['id']==draft
         assert len(w.entries(db,a,draft))==2

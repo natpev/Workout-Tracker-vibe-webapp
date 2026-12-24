@@ -17,7 +17,7 @@ pw = pytest.importorskip('playwright.sync_api')
 SHOTS = Path(os.environ.get('WORKOUT_MENU_SCREENSHOTS', '/tmp/workout-menu-screenshots'))
 SHOTS.mkdir(parents=True, exist_ok=True)
 VIEWPORTS = [(390, 844), (320, 568), (844, 390), (768, 1024), (1280, 900)]
-LINKS = ['Routines', 'Exercise Library', 'History & Progress', 'Settings']
+LINKS = ['Routines', 'Exercise Library', 'History & Progress', 'Weight', 'Settings']
 
 
 def assert_usable_menu(page, width, height):

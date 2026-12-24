@@ -16,7 +16,7 @@ import pytest
 from werkzeug.serving import make_server
 from workout_tracker import create_app,history as h,workouts as w,preferences as p
 from workout_tracker.storage import database_session
-from test_mobile_ux import seed
+from native_workflows import mixed, correction
 
 pw=pytest.importorskip('playwright.sync_api')
 SHOTS=Path(os.environ.get('WORKOUT_UX_SCREENSHOTS',str(Path(tempfile.gettempdir())/'workout-ux-screenshots')))
@@ -24,13 +24,18 @@ BASELINE='2be4c740749f4d2923583321a40271859c13f79e'
 
 
 @pytest.fixture
-def ux_browser(phase4_root):
+def ux_browser(native_root):
     """Serve synthetic corrected previous performance and two independent people."""
-    root=phase4_root;a,b,routine=seed(root)
+    root=native_root
     with database_session(root,write=True) as db:
-        form=h.prepare(db,a,routine,dict(workout_date='2020-01-01',workout_time=''),'UTC')
-        prior=h.complete_historical(db,a,form,dict(weight_0='40.99',increase_0='1',minutes_1='0',seconds_1='45'))
-        h.correct(db,a,prior,dict(confirm='yes',correction_revision='0',workout_date='2020-01-02',workout_time='',weight_0='42.56',increase_0='1',minutes_1='0',seconds_1='45'))
+        a,b,routine,_=mixed(db, ("Alex","Sam"), "Strength", "Bench press")
+        form=h.prepare(db,a,routine,dict(workout_date="2020-01-01",workout_time=""),"UTC")
+        prior=h.complete_historical(db,a,form,dict(
+            weight_0="40.99",increase_0="1",reps_0_0="12",seconds_1_0="45",
+            status_0_0="completed",status_0_1="skipped",status_0_2="skipped",
+            status_1_0="completed",status_1_1="skipped",status_1_2="skipped",
+        ))
+        h.correct(db,a,prior,correction(db,a,prior,workout_date="2020-01-02",weight_0="42.56"))
     server=make_server('127.0.0.1',0,create_app({'WORKOUT_DATA_ROOT':root,'WORKOUT_TIMEZONE':'UTC','TESTING':True}))
     thread=Thread(target=server.serve_forever,daemon=True);thread.start()
     try:
@@ -77,9 +82,10 @@ def test_complete_person_routine_workout_exit_switch_resume_and_history(ux_brows
     expect(page.get_by_text('Latest:',exact=False)).to_contain_text('42.5 lbs')
     expect(page.get_by_text('Increase ↑',exact=True)).to_be_visible()
     expect(page.get_by_role('button',name='Open navigation')).to_have_count(0)
+    page.locator('#reps_0').fill('12')
     page.get_by_label('Weight (lb)').fill('40.99')
     page.get_by_role('link',name='Next',exact=True).click()
-    page.get_by_label('Minutes').fill('0');page.get_by_label('Seconds').fill('55')
+    page.locator('#minutes_0').fill('0');page.locator('#seconds_0').fill('55')
     page.get_by_role('link',name='Back',exact=True).click()
     expect(page.get_by_label('Weight (lb)')).to_have_value('40.9')
     # Save first flushes asynchronously, then POSTs and redirects. Await that
@@ -105,12 +111,12 @@ def test_complete_person_routine_workout_exit_switch_resume_and_history(ux_brows
     # Resume uses the persisted Next checkpoint, even after revisiting Bench.
     # Verify both saved actuals, and that Back cannot create extra progress.
     expect(page.locator('#workout-progress')).to_have_attribute('value','1')
-    expect(page.get_by_label('Seconds')).to_have_value('55')
+    expect(page.locator('#seconds_0')).to_have_value('55')
     page.get_by_role('link',name='Back',exact=True).click()
     expect(page.get_by_label('Weight (lb)')).to_have_value('42.5')
     expect(page.locator('#workout-progress')).to_have_attribute('value','1')
     page.get_by_role('link',name='Next',exact=True).click()
-    expect(page.get_by_label('Seconds')).to_have_value('55')
+    expect(page.locator('#seconds_0')).to_have_value('55')
     page.get_by_role('button',name='Finish & Save',exact=True).click()
     expect(page.get_by_role('heading',name='Workout saved',exact=True)).to_be_visible()
     page.get_by_role('button',name='Open navigation',exact=True).click()
@@ -121,7 +127,7 @@ def test_complete_person_routine_workout_exit_switch_resume_and_history(ux_brows
     page.screenshot(path=str(SHOTS/'progress-390x844-light.png'),full_page=True)
     with database_session(root) as db:
         assert w.active(db,a) is None
-        assert db.execute('SELECT actual_weight_tenths_lb FROM workout_entries WHERE measurement_type="weight"').fetchone()[0]==425
+        assert db.execute('SELECT actual_weight_tenths_lb FROM workout_entries WHERE capabilities=3 AND session_id IN (SELECT id FROM workout_sessions WHERE started_at IS NOT NULL)').fetchone()[0]==425
         assert db.execute('SELECT count(*) FROM workout_corrections').fetchone()[0]==1
     assert not errors
 
@@ -136,7 +142,7 @@ def test_failed_exit_remains_on_input_and_native_back_retains_confirmed_draft(ux
     page.get_by_text('More',exact=True).click();page.get_by_role('button',name='Exit Workout',exact=True).click()
     assert page.url==path;expect(page.get_by_label('Weight (lb)')).to_have_value('99')
     expect(page.locator('#save-error')).to_contain_text('Stay here')
-    with database_session(root) as db: assert db.execute('SELECT actual_weight_tenths_lb FROM workout_entries WHERE measurement_type="weight"').fetchone()[0]==0
+    with database_session(root) as db: assert db.execute('SELECT actual_weight_tenths_lb FROM workout_entries WHERE capabilities=3 AND session_id IN (SELECT id FROM workout_sessions WHERE started_at IS NOT NULL)').fetchone()[0]==0
     page.unroute('**/draft');page.get_by_label('Weight (lb)').fill('42')
     expect(page.locator('#save-status')).to_have_text('✓ Saved');page.go_back()
     expect(page.get_by_label('Weight (lb)')).to_have_value('42.0')
@@ -173,7 +179,7 @@ def test_viewport_theme_accent_matrix_and_keyboard_reachability(ux_browser):
     p.set_color(root,a,'purple')
     page.set_viewport_size({'width':390,'height':844});page.reload()
     page.get_by_role('link',name='Next',exact=True).click()
-    expect(page.get_by_label('Minutes')).to_have_value('')
+    expect(page.locator('#minutes_0')).to_have_value('')
     assert page.get_by_role('button',name='Finish & Save',exact=True).bounding_box()['y']<844
     page.screenshot(path=str(SHOTS/'time-390x844-dark-purple.png'),full_page=True)
     page.get_by_role('link',name='Back',exact=True).click()
@@ -201,6 +207,12 @@ def test_baseline_and_settings_screenshot_evidence(ux_browser,tmp_path):
         if source.endswith(('.html','.js','.css')):
             relative=Path(source).relative_to('workout_tracker');target=original/relative;target.parent.mkdir(parents=True,exist_ok=True)
             target.write_bytes(subprocess.run(['git','show',BASELINE+':'+source],cwd=repo,capture_output=True,check=True).stdout)
+    # This visual baseline predates capabilities. Adapt the old template's
+    # condition for this known weight + reps fixture, keeping its markup and CSS.
+    template = original / "templates/workout.html"
+    template.write_text(template.read_text().replace(
+        "current.measurement_type == 'weight'", "current.capabilities == 3"
+    ))
     app=create_app({'WORKOUT_DATA_ROOT':root,'WORKOUT_TIMEZONE':'UTC','TESTING':True})
     app.template_folder=str(original/'templates');app.static_folder=str(original/'static')
     server=make_server('127.0.0.1',0,app);thread=Thread(target=server.serve_forever,daemon=True);thread.start()

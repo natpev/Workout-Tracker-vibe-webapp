@@ -1,5 +1,5 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
-"""HTTP workflow tests use temporary schema-3 data and signed CSRF cookies.
+"""HTTP workflow tests use temporary schema-16 data and signed CSRF cookies.
 
 Browser-like form helpers exercise real routes, rollback and post-commit API
 acknowledgments. There are no production DBs, history explorers or backdating.
@@ -23,20 +23,18 @@ def fields(response):
 def start(client,root):
     """Seed one synthetic routine and start it through a protected HTTP POST."""
     with database_session(root,write=True) as db:
-        person=c.create_person(db,'Fixture'); other=c.create_person(db,'Other')
-        routine=c.create_routine(db,person,'Mixed')
-        c.add_entry(db,person,routine,dict(name='Bench',measurement_type='weight',target_sets='3',target_reps='12'))
-        c.add_entry(db,person,routine,dict(name='Plank',measurement_type='time',target_sets='3',minutes='0',seconds='45'))
+        from native_workflows import mixed
+        person, other, routine, _ = mixed(db)
     routine_path=f'/people/{person}/routines/{routine}'
     response=client.post(routine_path+'/start',data=fields(client.get(routine_path)))
     assert response.status_code==303
     return person,other,routine_path,response.location
 
 
-def test_start_resume_autosave_restart_cursor_and_atomic_finish(phase3_app,phase3_root):
+def test_start_resume_autosave_restart_cursor_and_atomic_finish(native_app,native_root):
     """Full request flow saves current state, recovers after restart, completes once."""
-    client=phase3_app.test_client()
-    person,other,routine_path,path=start(client,phase3_root)
+    client=native_app.test_client()
+    person,other,routine_path,path=start(client,native_root)
     page=client.get(path)
     assert b'name="weight"' in page.data
     assert b'Latest:' in page.data and b'No previous performance' in page.data
@@ -44,33 +42,33 @@ def test_start_resume_autosave_restart_cursor_and_atomic_finish(phase3_app,phase
     retry=client.post(routine_path+'/start',data=fields(client.get(routine_path)))
     assert retry.location==path+'/resume'
     assert b'Resume workout' in client.get(retry.location).data
-    payload=fields(page);payload.update(weight='40.99',increase='1',current_position='1',navigation_action='next')
+    payload=fields(page);payload.update(automatic_sets='yes',reps_0='12',weight='40.99',increase='1',current_position='1',navigation_action='next')
     assert client.post(path+'/draft',data={}).status_code==400
     saved=client.post(path+'/draft',data=payload)
     assert saved.status_code==200 and saved.json['weight']=='40.9'
     assert saved.json['completed']==1 and saved.json['current_position']==1
     assert client.post(path+'/draft',data=payload).status_code==409
-    restarted=create_app({'WORKOUT_DATA_ROOT':phase3_root,'TESTING':True}).test_client()
+    restarted=create_app({'WORKOUT_DATA_ROOT':native_root,'TESTING':True}).test_client()
     recovered=restarted.get(path)
     assert b'Seconds' in recovered.data
-    payload=fields(recovered);payload.update(minutes='1',seconds='5')
+    payload=fields(recovered);payload.update(automatic_sets='yes',minutes_0='1',seconds_0='5')
     result=restarted.post(path+'/finish',data=payload)
     assert result.status_code==303
     assert b'Workout saved' in restarted.get(result.location).data
     assert restarted.post(path+'/finish',data=payload).status_code==303
     assert restarted.post(path+'/discard',data={**payload,'confirm':'yes'}).status_code==409
-    with database_session(phase3_root) as db:
+    with database_session(native_root) as db:
         assert db.execute('SELECT count(*) FROM workout_sessions').fetchone()[0]==1
-        rows=db.execute('SELECT * FROM workout_entries ORDER BY position').fetchall()
-        assert rows[0]['actual_weight_tenths_lb']==409 and rows[1]['actual_duration_seconds']==65
+        rows=w.entries(db,person,path.rsplit('/',1)[1])
+        assert rows[0]['actual_weight_tenths_lb']==409 and rows[1]['sets'][0]['actual_duration_seconds']==65
         assert rows[0]['increase_next_time']==1 and rows[1]['increase_next_time']==0
 
 
-def test_all_skipped_and_discard_confirmation_cancellation(phase3_app,phase3_root):
+def test_all_skipped_and_discard_confirmation_cancellation(native_app,native_root):
     """All-skipped completion and discard require explicit acknowledgment."""
-    client=phase3_app.test_client()
-    person,_,routine_path,path=start(client,phase3_root)
-    payload=fields(client.get(path));payload['weight']=''
+    client=native_app.test_client()
+    person,_,routine_path,path=start(client,native_root)
+    payload=fields(client.get(path));payload.update(automatic_sets='yes',weight='')
     denied=client.post(path+'/finish',data=payload)
     assert denied.status_code==400 and b'Confirm that you want' in denied.data
     payload['confirm_all_skipped']='yes'
@@ -84,26 +82,28 @@ def test_all_skipped_and_discard_confirmation_cancellation(phase3_app,phase3_roo
     payload=fields(page)
     assert client.post(draft+'/discard',data=payload).status_code==400
     assert client.post(draft+'/discard',data={**payload,'confirm':'yes'}).status_code==303
-    with database_session(phase3_root) as db:
+    with database_session(native_root) as db:
         sessions=db.execute('SELECT status FROM workout_sessions ORDER BY started_at').fetchall()
-        assert [row[0] for row in sessions]==['completed','discarded']
-        assert db.execute('SELECT count(*) FROM workout_entries WHERE actual_weight_tenths_lb IS NULL AND actual_duration_seconds IS NULL').fetchone()[0]==4
+        assert [row[0] for row in sessions]==['completed']
+        assert db.execute('SELECT count(*) FROM workout_entries WHERE actual_weight_tenths_lb IS NULL').fetchone()[0]==2
+        rows = db.execute('SELECT status,actual_duration_seconds,actual_reps FROM workout_sets')
+        assert list(map(tuple,rows)) == [('skipped',None,None)]*6
 
 
-def test_invalid_autosave_keeps_confirmed_values_and_hides_cross_user_items(phase3_app,phase3_root):
+def test_invalid_autosave_keeps_confirmed_values_and_hides_cross_user_items(native_app,native_root):
     """Bad updates return errors without mutating any previously committed entry."""
-    client=phase3_app.test_client()
-    person,_,_,path=start(client,phase3_root)
-    payload=fields(client.get(path));payload.update(weight='0',increase='1')
+    client=native_app.test_client()
+    person,_,_,path=start(client,native_root)
+    payload=fields(client.get(path));payload.update(automatic_sets='yes',reps_0='12',weight='0',increase='1')
     assert client.post(path+'/draft',data=payload).json['completed']==1
     page=client.get(path+'?position=1')
-    payload=fields(page);payload.update(minutes='1',seconds='bad')
+    payload=fields(page);payload.update(automatic_sets='yes',minutes_0='1',seconds_0='bad')
     response=client.post(path+'/draft',data=payload)
     assert response.status_code==400 and 'whole' in response.json['error']
-    payload.update(minutes='0',seconds='1',entry_id='unknown')
+    payload.update(automatic_sets='yes',minutes_0='0',seconds_0='1',entry_id='unknown')
     assert client.post(path+'/draft',data=payload).status_code==404
-    with database_session(phase3_root) as db:
+    with database_session(native_root) as db:
         parent=w.active(db,person)
         rows=w.entries(db,person,parent['id'])
         assert parent['revision']==1
-        assert rows[0]['actual_weight_tenths_lb']==0 and rows[1]['actual_duration_seconds'] is None
+        assert rows[0]['actual_weight_tenths_lb']==0 and rows[1]['sets'][0]['actual_duration_seconds'] is None

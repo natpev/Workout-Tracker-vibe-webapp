@@ -22,7 +22,7 @@
     {{ note(weight, errors) }}
   {% endif %}
   {% if live %}<input type="hidden" name="automatic_sets" value="yes">{% endif %}
-  <fieldset class="set-results" id="sets{{ prefix }}">
+  <fieldset class="set-results{% if live and row.capabilities in [2,3] %} reps-grid{% elif live and row.capabilities in [4,5] %} timed-grid{% endif %}" id="sets{{ prefix }}">
     <legend>Sets</legend>
     {% for index in range(row.target_sets) %}
       {% set suffix = prefix~'_'~index %}

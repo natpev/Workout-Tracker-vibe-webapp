@@ -6,22 +6,24 @@ from workout_tracker.historical_forms import values_for_rows
 from workout_tracker.presentation import clock
 
 
-def mixed(db):
+def mixed(
+    db, names=("A", "B"), routine_name="Mixed", bench="Bench", note="Original note"
+):
     """Two people, one independent routine, two shared definitions."""
-    owner = catalog.create_person(db, "A")
-    other = catalog.create_person(db, "B")
-    routine = catalog.create_routine(db, owner, "Mixed")
+    owner = catalog.create_person(db, names[0])
+    other = catalog.create_person(db, names[1])
+    routine = catalog.create_routine(db, owner, routine_name)
     item = catalog.add_entry(
         db,
         owner,
         routine,
         dict(
-            name="Bench",
+            name=bench,
             capabilities=3,
             target_sets="3",
             target_reps="12",
             weight_basis="per_side",
-            notes="Original note",
+            notes=note,
         ),
     )
     catalog.add_entry(
@@ -80,3 +82,12 @@ def carry(db):
         db, owner, routine, dict(exercise_id=exercise, use_library_defaults="yes")
     )
     return owner, other, routine, exercise, item
+
+
+def mixed_statuses(skipped=False):
+    """Manual form with three sets per exercise and a skipped tail on each."""
+    return {
+        f"status_{i}_{j}": "skipped" if skipped or j else "completed"
+        for i in range(2)
+        for j in range(3)
+    }

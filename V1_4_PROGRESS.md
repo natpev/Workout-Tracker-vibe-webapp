@@ -268,3 +268,22 @@ Moved automatic entry, stale review, corruption, paging and Ego regression
 tests to schema 16. Verify one bulk load for a page and no registry queries.
 122 focused tests passed. Next move the remaining manual entry/browser
 fixtures to native sets and recheck Docker and CI before any release.
+
+Schema 16 HTTP and browser checkpoint. Replaced schema 2–10 browser data
+with current sets or classified migration sources. Tests now cover the actual
+shared Library rename behavior, permanent deletion review, explicit manual
+set status, correction, mobile typing, draft NULLs, person switching and
+backup retention including the migration backup. The old visual comparison
+uses a test-only condition for the old template on the known weight fixture.
+A 390 × 844 viewport exposed controls below the fold. Live repetition fields
+now share a responsive grid, and timed fields retain linked labels in order.
+The original viewport/contrast test passed on rerun. 47 focused HTTP checks
+and 22 basis and history browser tests passed. The LAN suite requires short
+temporary paths for Unix sockets. The first run exceeded that path limit.
+Local retries with a short --basetemp passed those five tests.
+
+The 1a717c1 CI run 51489680236 passed all three jobs. Docker and backend
+also passed for 48751b4. Its Chromium job still uses old routine and menu
+fixtures against the new schema 16 Progress fixture. The current branch
+moves these fixtures together. Check all jobs again before release. Next
+retire the remaining pre-16 form, display and service dependencies. No merge.

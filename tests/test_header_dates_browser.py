@@ -28,12 +28,12 @@ def test_card_dates_compact_controls_and_themes(phase10_page, width):
         page.goto(base + f'/settings?person_id={person}')
         page.select_option('#theme', theme)
         page.goto(base + '/people/' + person)
-        expect(page.locator('.routine-card h2')).to_have_text(['Recently done', 'Mixed', 'Never done'])
+        expect(page.locator('.routine-card:not(.ego-tile) h2')).to_have_text(['Recently done', 'Mixed', 'Never done'])
         expect(page.locator('.routine-activity')).to_have_text(['Last completed: November 6, 2026', 'Last completed: November 2, 2026', 'Never completed'])
-        expect(page.locator('.routine-card time').first).to_have_attribute('datetime', '2026-11-06')
-        expect(page.locator('.routine-card button')).to_have_count(3)
-        expect(page.locator('.routine-card .edit-link')).to_have_count(3)
-        for card in page.locator('.routine-card').all():
+        expect(page.locator('.routine-card:not(.ego-tile) time').first).to_have_attribute('datetime', '2026-11-06')
+        expect(page.locator('.routine-card:not(.ego-tile) button')).to_have_count(3)
+        expect(page.locator('.routine-card:not(.ego-tile) .edit-link')).to_have_count(3)
+        for card in page.locator('.routine-card:not(.ego-tile)').all():
             # Check actual rendered height, including the existing mobile wrap,
             # rather than assuming a desktop line-height budget fits every phone.
             with_date = card.bounding_box()['height']
@@ -48,7 +48,7 @@ def test_card_dates_compact_controls_and_themes(phase10_page, width):
             shots = Path('/tmp/header-dates-screenshots');shots.mkdir(exist_ok=True)
             page.screenshot(path=str(shots / ('cards-' + theme + '.png')))
     # Preserve the existing real navigation target for the named routine.
-    card = page.locator('.routine-card').first
+    card = page.locator('.routine-card:not(.ego-tile)').first
     assert card.locator('form').get_attribute('action') == f'/people/{person}/routines/{recent}/start'
     card.locator('.edit-link').click()
     expect(page.get_by_role('heading', name='Recently done', exact=True)).to_be_visible()

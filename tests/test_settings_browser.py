@@ -16,16 +16,16 @@ pw=pytest.importorskip('playwright.sync_api')
 
 
 @pytest.fixture
-def settings_page(phase4_root):
-    """Serve a synthetic schema-4 instance and launch local headless Chromium."""
-    app=create_app({'WORKOUT_DATA_ROOT':phase4_root,'WORKOUT_TIMEZONE':'UTC','TESTING':True})
+def settings_page(native_root):
+    """Serve a synthetic schema-16 instance and launch local headless Chromium."""
+    app=create_app({'WORKOUT_DATA_ROOT':native_root,'WORKOUT_TIMEZONE':'UTC','TESTING':True})
     server=make_server('127.0.0.1',0,app);thread=Thread(target=server.serve_forever,daemon=True);thread.start()
     try:
         with pw.sync_playwright() as manager:
             browser=manager.chromium.launch(headless=True,executable_path=os.environ.get('WORKOUT_CHROMIUM') or shutil.which('chromium'))
             try:
                 page=browser.new_page(viewport={'width':320,'height':800});base=f'http://127.0.0.1:{server.server_port}'
-                page.goto(base+'/settings/administration');yield page,base,phase4_root
+                page.goto(base+'/settings/administration');yield page,base,native_root
             finally: browser.close()
     finally: server.shutdown();thread.join(5);server.server_close()
 

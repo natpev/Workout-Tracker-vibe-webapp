@@ -30,13 +30,13 @@ def test_sorted_cards_controls_refresh_and_all_themes(phase10_page, width):
         page.select_option('#theme', theme)
         page.goto(base + '/people/' + person)
         page.reload()
-        expect(page.locator('.routine-card h2')).to_have_text(['Mixed', 'Older', 'alpha', 'Zulu'])
-        expect(page.locator('.routine-card button')).to_have_count(4)
-        expect(page.locator('.routine-card .edit-link')).to_have_count(4)
-        assert page.locator('.routine-card form').first.get_attribute('action') == f'/people/{person}/routines/{mixed}/start'
+        expect(page.locator('.routine-card:not(.ego-tile) h2')).to_have_text(['Mixed', 'Older', 'alpha', 'Zulu'])
+        expect(page.locator('.routine-card:not(.ego-tile) button')).to_have_count(4)
+        expect(page.locator('.routine-card:not(.ego-tile) .edit-link')).to_have_count(4)
+        assert page.locator('.routine-card:not(.ego-tile) form').first.get_attribute('action') == f'/people/{person}/routines/{mixed}/start'
         assert page.evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth')
     with database_session(root, write=True) as db:
         historical(db, person, never_z, '2026-11-07')
     page.reload()
-    expect(page.locator('.routine-card h2')).to_have_text(['Zulu', 'Mixed', 'Older', 'alpha'])
-    expect(page.locator('footer')).to_contain_text(f'v{APP_VERSION} · Database v7')
+    expect(page.locator('.routine-card:not(.ego-tile) h2')).to_have_text(['Zulu', 'Mixed', 'Older', 'alpha'])
+    expect(page.locator('footer')).to_contain_text(f'v{APP_VERSION} · Database v16')

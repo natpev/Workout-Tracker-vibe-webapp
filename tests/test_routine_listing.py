@@ -14,8 +14,7 @@ import pytest
 from workout_tracker import APP_VERSION, create_app, catalog as c, history as h, workouts as w
 from workout_tracker.routine_listing import selectable_routines
 from workout_tracker.storage import database_session
-from test_phase9 import phase9_root
-from test_history import correction_payload
+from native_workflows import correction as correction_payload
 from test_phase8_deletion import approval
 from workout_tracker import deletions
 
@@ -23,16 +22,20 @@ from workout_tracker import deletions
 def routine(db, person, name):
     """Add a one-exercise synthetic routine using an existing global definition."""
     identity = c.create_routine(db, person, name)
-    exercise = db.execute('SELECT id FROM exercises LIMIT 1').fetchone()
-    exercise_id = exercise[0] if exercise else c.create_definition(db, person, 'Fixture exercise')
-    c.add_entry(db, person, identity, dict(exercise_id=exercise_id, measurement_type='weight', target_sets='3', target_reps='12'))
+    exercise = db.execute("SELECT e.id FROM exercises e JOIN exercise_defaults d ON e.id=d.exercise_id WHERE d.capabilities=3 LIMIT 1").fetchone()
+    if exercise is None:
+        exercise_id = c.create_definition(db,person,"Fixture exercise",dict(
+            capabilities=3,target_sets="3",target_reps="12",weight_basis="total"))
+    else:
+        exercise_id = exercise[0]
+    c.add_entry(db,person,identity,dict(exercise_id=exercise_id,use_library_defaults="yes"))
     return identity
 
 
 def historical(db, person, identity, day, clock=''):
     """Complete a past occurrence now; entry time must never determine its rank."""
     form = h.prepare(db, person, identity, dict(workout_date=day, workout_time=clock), 'UTC')
-    return h.complete_historical(db, person, form, {'weight_0': '0'})
+    return h.complete_historical(db, person, form, dict(weight_0='0',reps_0_0='12',status_0_0='completed',status_0_1='skipped',status_0_2='skipped'))
 
 
 def order(db, person):
@@ -40,9 +43,9 @@ def order(db, person):
     return [row['id'] for row in selectable_routines(db, person)]
 
 
-def test_recent_old_and_alphabetical_never_completed_with_read_only_get(phase9_root):
+def test_recent_old_and_alphabetical_never_completed_with_read_only_get(native_root):
     """Latest actual occurrence wins even when older history is entered afterward."""
-    with database_session(phase9_root, write=True) as db:
+    with database_session(native_root, write=True) as db:
         person = c.create_person(db, 'Person')
         never_z = routine(db, person, 'Zulu')
         old = routine(db, person, 'Older')
@@ -56,18 +59,18 @@ def test_recent_old_and_alphabetical_never_completed_with_read_only_get(phase9_r
         expected = [recent, old, never_a, never_z]
         assert order(db, person) == expected
         assert '\n'.join(db.iterdump()) == before
-    client = create_app({'TESTING': True, 'WORKOUT_DATA_ROOT': phase9_root}).test_client()
+    client = create_app({'TESTING': True, 'WORKOUT_DATA_ROOT': native_root}).test_client()
     page = client.get('/people/' + person)
     assert page.status_code == 200
     names = re.findall(r'<section class="routine-card"><div><h2>(.*?)</h2>', page.get_data(as_text=True))
     assert names == ['Recent', 'Older', 'alpha', 'Zulu']
-    with database_session(phase9_root) as db:
+    with database_session(native_root) as db:
         assert '\n'.join(db.iterdump()) == before
 
 
-def test_completed_live_counts_but_drafts_and_discards_do_not(phase9_root):
+def test_completed_live_counts_but_drafts_and_discards_do_not(native_root):
     """Finishing counts; autosaving, discarding and unfinished preparations do not."""
-    with database_session(phase9_root, write=True) as db:
+    with database_session(native_root, write=True) as db:
         person = c.create_person(db, 'Person')
         discarded = routine(db, person, 'Discarded')
         live = routine(db, person, 'Live')
@@ -77,18 +80,18 @@ def test_completed_live_counts_but_drafts_and_discards_do_not(phase9_root):
         with patch.object(w, 'now', return_value=datetime(2021, 1, 1, 12, tzinfo=timezone.utc)):
             identity, _ = w.start(db, person, live, 'UTC')
             row = w.entries(db, person, identity)[0]
-            w.finish(db, person, identity, dict(revision='0', entry_id=row['id'], current_position='0', weight='0'))
+            w.finish(db, person, identity, dict(revision='0', entry_id=row['id'], current_position='0', automatic_sets='yes', reps_0='12', weight='0'))
         identity, _ = w.start(db, person, discarded, 'UTC')
         w.discard(db, person, identity, {'revision': '0', 'confirm': 'yes'})
         identity, _ = w.start(db, person, draft_routine, 'UTC')
         row = w.entries(db, person, identity)[0]
-        w.update(db, person, identity, dict(revision='0', entry_id=row['id'], current_position='0', weight='99'))
+        w.update(db, person, identity, dict(revision='0', entry_id=row['id'], current_position='0', automatic_sets='yes', reps_0='12', weight='99'))
         assert order(db, person) == [live, past, draft_routine, discarded]
 
 
-def test_owned_ids_and_independent_same_person_and_cross_person_copies(phase9_root):
+def test_owned_ids_and_independent_same_person_and_cross_person_copies(native_root):
     """Copies share exercise IDs, never completion rank; names cannot join history."""
-    with database_session(phase9_root, write=True) as db:
+    with database_session(native_root, write=True) as db:
         a, b = c.create_person(db, 'A'), c.create_person(db, 'B')
         original = routine(db, a, 'Same name')
         historical(db, a, original, '2022-01-01')
@@ -105,9 +108,9 @@ def test_owned_ids_and_independent_same_person_and_cross_person_copies(phase9_ro
         assert order(db, a) == [original, duplicate]
 
 
-def test_identical_dates_use_known_occurrences_then_names_not_entry_time(phase9_root):
+def test_identical_dates_use_known_occurrences_then_names_not_entry_time(native_root):
     """Clock precision resolves a date tie; equal/unknown times sort alphabetically."""
-    with database_session(phase9_root, write=True) as db:
+    with database_session(native_root, write=True) as db:
         person = c.create_person(db, 'Person')
         z = routine(db, person, 'Zulu')
         a = routine(db, person, 'alpha')
@@ -122,9 +125,9 @@ def test_identical_dates_use_known_occurrences_then_names_not_entry_time(phase9_
             assert order(db, person) == expected
 
 
-def test_corrections_change_effective_rank_without_rewriting_history(phase9_root):
+def test_corrections_change_effective_rank_without_rewriting_history(native_root):
     """Use the latest appended occurrence, and retain every original date and audit."""
-    with database_session(phase9_root, write=True) as db:
+    with database_session(native_root, write=True) as db:
         person = c.create_person(db, 'Person')
         a, b = routine(db, person, 'A'), routine(db, person, 'B')
         saved = historical(db, person, a, '2022-01-01')
@@ -138,9 +141,9 @@ def test_corrections_change_effective_rank_without_rewriting_history(phase9_root
         assert '\n'.join(db.iterdump()) == before
 
 
-def test_deleted_and_archived_routines_never_appear(phase9_root):
+def test_deleted_and_archived_routines_never_appear(native_root):
     """Retained snapshots do not resurrect missing or archived routine cards."""
-    with database_session(phase9_root, write=True) as db:
+    with database_session(native_root, write=True) as db:
         person = c.create_person(db, 'Person')
         deleted = routine(db, person, 'Deleted')
         archived = routine(db, person, 'Archived')
@@ -167,7 +170,8 @@ def test_retained_schema3_counts_live_completion_without_history_tables(phase3_r
     """The schema-3 fallback reads completed sessions, not missing historical tables."""
     with database_session(phase3_root, write=True) as db:
         person = c.create_person(db, 'Person')
-        a, z = routine(db, person, 'A'), routine(db, person, 'Z')
+        a, z = [c.create_routine(db, person, name) for name in ("A","Z")]
+        c.add_entry(db,person,z,dict(name="Fixture exercise",measurement_type="weight",target_sets="3",target_reps="12"))
         identity, _ = w.start(db, person, z, 'UTC')
         row = w.entries(db, person, identity)[0]
         w.finish(db, person, identity, dict(revision='0', entry_id=row['id'], current_position='0', weight='0'))
@@ -193,9 +197,9 @@ def test_patch_release_works_with_existing_updater_without_schema_migration(tmp_
     assert 'migrate-storage' not in (root / 'calls.jsonl').read_text()
 
 
-def test_same_day_live_finish_timestamp_and_corrected_occurrence(phase9_root):
+def test_same_day_live_finish_timestamp_and_corrected_occurrence(native_root):
     """Finish time resolves native ties; corrected clocks supersede original stamps."""
-    with database_session(phase9_root, write=True) as db:
+    with database_session(native_root, write=True) as db:
         person = c.create_person(db, 'Person')
         a, z, manual_routine = routine(db, person, 'A'), routine(db, person, 'Z'), routine(db, person, 'Manual')
         saved = None
@@ -204,7 +208,7 @@ def test_same_day_live_finish_timestamp_and_corrected_occurrence(phase9_root):
                 session, _ = w.start(db, person, identity, 'UTC')
             row = w.entries(db, person, session)[0]
             with patch.object(w, 'now', return_value=datetime(2020, 1, 1, finish_hour, finish_minute, tzinfo=timezone.utc)):
-                w.finish(db, person, session, dict(revision='0', entry_id=row['id'], current_position='0', weight='0'))
+                w.finish(db, person, session, dict(revision='0', entry_id=row['id'], current_position='0', automatic_sets='yes', reps_0='12', weight='0'))
             if identity == a:
                 saved = session
         historical(db, person, manual_routine, '2020-01-01', '11:45')
