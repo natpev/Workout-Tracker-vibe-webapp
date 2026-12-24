@@ -1,7 +1,7 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
-"""Actual v4/host-service/Compose rehearsal with real disposable schema-5 storage.
+"""Real updater rehearsal from a pinned 1.3.0 image and disposable external storage.
 
-Git source fetching and the host-specific Docker storage path probe are simulated. Docker build, backup, schema-6 migration,
+Git source fetching and the host-specific Docker storage path probe are simulated. Docker build, backup, candidate migration,
 container replacement, Unix peer checks and independent HTTP progress are real.
 No published workout port, external status listener, or real user data is used.
 """
@@ -23,11 +23,31 @@ from workout_tracker import APP_VERSION, TARGET_SCHEMA_VERSION
 pytestmark=pytest.mark.skipif(os.environ.get('WORKOUT_CONTAINER_TESTS')!='1',reason='Opt-in isolated Docker rehearsal')
 
 
+@pytest.fixture(scope="module")
+def previous_image():
+    """Exercise the real previous backup CLI and rollback image, not the target twice."""
+    source = "d88b8c43a232146420518fe5f37a1fa59a303b64"
+    archive = subprocess.check_output(
+        ["git", "archive", source, "Dockerfile", "requirements.txt", ".dockerignore",
+         "workout_tracker"], cwd=REPO
+    )
+    image = "workout-tracker:source-1.3.0"
+    subprocess.run(["docker", "build", "-t", image, "-"], input=archive, check=True, timeout=300)
+    metadata = subprocess.check_output(
+        ["docker", "run", "--rm", "--network=none", "--read-only", "--entrypoint", "python",
+         image, "-m", "workout_tracker", "release-info"], text=True, timeout=30)
+    assert json.loads(metadata) == {"app_version": "1.3.0", "target_schema_version": 15}
+    return image
+
+
 @pytest.mark.parametrize('source_schema,fault',[(9,None),(10,None),(11,None),(12,None),(13,None),(14,None),(15,None),(16,'code-only'),(12,'shutdown'),(12,'startup'),(6,'unclassified'),(7,'unclassified'),(8,'unclassified'),(6,'shutdown'),(7,'shutdown'),(9,'shutdown'),(9,'startup')])
-def test_actual_v4_host_service_and_docker_migration(tmp_path,source_schema,fault):
+def test_actual_v4_host_service_and_docker_migration(tmp_path,source_schema,fault,previous_image):
     """CLI updates actual containers while independent LAN-style HTTP/Unix survive."""
     short=tempfile.TemporaryDirectory(prefix='p8-',dir='/tmp')
     initial_schema=source_schema
+    previous_version = "1.3.0" if source_schema < 16 else APP_VERSION
+    image = previous_image if source_schema < 16 else "workout-tracker:phase8-review"
+    subprocess.run(["docker", "image", "tag", image, "workout-tracker:local"], check=True)
     if fault=='code-only':fault=None
     root,env=fixture(Path(short.name),initial_schema);env.update(MODE='ok',METADATA_VERSION=APP_VERSION,METADATA_SCHEMA=str(TARGET_SCHEMA_VERSION))
     adapter=Path(short.name)/'bin/docker'
@@ -82,11 +102,22 @@ if fault=='startup' and 'compose' in a and 'up' in a:sys.exit(1)""".replace('REA
         assert (result.returncode==0)==(fault is None),result.stdout+result.stderr+'\n'+''.join(p.read_text()[-5000:] for p in state.glob('*.private.log'))
         assert original.read_bytes()==before
         assert (json.loads(manifest.read_text())['database']!=original.name)==(initial_schema<TARGET_SCHEMA_VERSION and fault not in ('shutdown','unclassified'))
+        recovery = json.loads(next(state.glob("*.recovery.json")).read_text())
+        assert recovery["version"] == previous_version and recovery["schema"] == initial_schema
         assert service.poll() is None
         with urllib.request.urlopen(f'http://127.0.0.1:{port}/status.json',timeout=5) as response:status=json.load(response)
         if fault is None:
             assert status['status']=='Completed' and status['installed_schema']==TARGET_SCHEMA_VERSION and status['installed_version']==APP_VERSION
             assert status['backup_id']
+            if initial_schema < 16:
+                reports = list((root / 'data/storage/archives').glob('migration-16-*.json'))
+                assert len(reports) == 1
+                ledger = json.loads(reports[0].read_text())
+                assert ledger['source_schema'] == initial_schema and ledger['outcome'] == 'activated'
+                assert ledger['target_schema'] == 16 and ledger['source_sha256'] == recovery['database_hash']
+                assert ledger['destination_counts']['workout_sessions'] == 1
+                assert ledger['destination_counts']['workout_entries'] == 2
+                assert ledger['destination_counts']['workout_sets'] == 6
         else:
             if status['status']!='Failed' or status['recovered']!=(fault in ('shutdown','unclassified')):
                 pytest.fail(''.join(p.read_text() for p in state.glob('*.private.log')))
@@ -97,7 +128,7 @@ if fault=='startup' and 'compose' in a and 'up' in a:sys.exit(1)""".replace('REA
                 return  # The schema-10 selection must never roll back to the older source.
             if fault=='unclassified':
                 assert json.loads(manifest.read_text())['database']==original.name
-            health=f"import json,urllib.request; r=json.load(urllib.request.urlopen('http://127.0.0.1:8000/health/ready')); assert r==dict(status='ready',app_version='{APP_VERSION}',schema_version={initial_schema})"
+            health=f"import json,urllib.request; r=json.load(urllib.request.urlopen('http://127.0.0.1:8000/health/ready')); assert r==dict(status='ready',app_version='{previous_version}',schema_version={initial_schema})"
             checked=subprocess.run([*prefix,'exec','-T','web','python','-c',health],env=clean_env,text=True,capture_output=True)
             assert checked.returncode==0,checked.stderr
             return
