@@ -1,7 +1,7 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
 """Real focused typing, responsive History filters and compact workout emphasis.
 
-Loopback HTTP and disposable schema 8 cover touch-capable Chromium. This validates
+Loopback HTTP and disposable schema 16 cover touch-capable Chromium. This validates
 inputmode hints, not the physical iPhone operating system's keyboard rendering.
 """
 import os
@@ -61,8 +61,8 @@ def test_readable_workouts_zone_free_history_and_responsive_filters(ui_page,widt
         page.goto(base+f'/people/{a}/workouts/{draft}?position={position}')
         target=page.locator('.target');measurement=page.locator('.last-performed strong')
         expect(measurement).to_contain_text(previous)
-        if position==0:expect(target).to_contain_text('per hand')
-        if position==2:expect(target).to_contain_text('total weight')
+        if position==0:expect(page.get_by_text('Weight Basis: Per Hand / Side', exact=True)).to_be_visible()
+        if position==2:expect(page.get_by_text('Weight Basis: Total Weight', exact=True)).to_be_visible()
         assert target.evaluate('(n)=>parseFloat(getComputedStyle(n).fontSize)')>=16
         assert target.evaluate('(n)=>parseInt(getComputedStyle(n).fontWeight)')>=650
         assert measurement.evaluate('(n)=>parseFloat(getComputedStyle(n).fontSize)')>=18
@@ -107,13 +107,17 @@ def test_weight_typing_keeps_text_cursor_node_and_validated_normalization(ui_pag
     with database_session(root) as db:assert w.entries(db,a,draft)[position]['actual_weight_tenths_lb']==10
     weight.fill('')
     if position==2:
-        expect(status).to_have_text('Save failed')
+        # A partial pair can be saved as a draft but cannot advance past Next.
+        expect(status).to_have_text('✓ Saved')
+        page.get_by_role('link',name='Next',exact=True).click()
+        expect(page.locator('#weight-error')).to_be_visible()
         page.get_by_label('Minutes',exact=True).fill('');page.get_by_label('Seconds',exact=True).fill('')
     expect(status).to_have_text('✓ Saved')
     with database_session(root) as db:
         entry=w.entries(db,a,draft)[position]
-        assert entry['actual_weight_tenths_lb'] is None and entry['actual_duration_seconds'] is None
+        assert entry['actual_weight_tenths_lb'] is None and all(s['actual_duration_seconds'] is None for s in entry['sets'])
     if position==2:page.get_by_label('Seconds',exact=True).fill('60')
+    if position==0:page.locator('#reps_0').fill('12')
     weight.fill('42.56');expect(status).to_have_text('✓ Saved');expect(weight).to_have_value('42.56')
     page.get_by_role('link',name='Next',exact=True).click()
     expect(page.locator('#workout-progress')).to_have_attribute('value',str(position+1))

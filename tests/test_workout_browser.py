@@ -1,7 +1,7 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
 """Chromium exercises browser -> autosave -> Flask -> disposable SQLite flows.
 
-A loopback-only test server uses a temporary schema-3 fixture. Network faults and
+A loopback-only test server uses a temporary schema-16 fixture. Network faults and
 held responses check acknowledgments, conflicts and typing during pending saves.
 """
 
@@ -12,7 +12,9 @@ from threading import Thread
 import pytest
 from werkzeug.serving import make_server
 
-from workout_tracker import create_app, catalog as c
+from workout_tracker import create_app
+from workout_tracker.migrations import migrate_storage
+from native_workflows import mixed
 from workout_tracker.storage import database_session
 
 pw=pytest.importorskip('playwright.sync_api')
@@ -21,11 +23,9 @@ pw=pytest.importorskip('playwright.sync_api')
 @pytest.fixture
 def workout_page(phase3_root):
     """Serve one synthetic person's mixed routine and open a new blank workout."""
-    with database_session(phase3_root,write=True) as db:
-        person=c.create_person(db,'Browser fixture')
-        routine=c.create_routine(db,person,'Mixed workout')
-        c.add_entry(db,person,routine,dict(name='Bench',measurement_type='weight',target_sets='3',target_reps='12'))
-        c.add_entry(db,person,routine,dict(name='Plank',measurement_type='time',target_sets='3',minutes='0',seconds='45'))
+    migrate_storage(phase3_root, 16)
+    with database_session(phase3_root, write=True) as db:
+        person, _, routine, _ = mixed(db)
     server=make_server('127.0.0.1',0,create_app({'WORKOUT_DATA_ROOT':phase3_root,'WORKOUT_TIMEZONE':'America/Indiana/Indianapolis'}))
     thread=Thread(target=server.serve_forever,daemon=True);thread.start()
     try:
@@ -51,6 +51,7 @@ def test_workout_autosave_navigation_recovery_finish_and_themes(workout_page):
     page,routine_path,root=workout_page;expect=pw.expect
     expect(page.get_by_label('Weight (lb)')).to_have_value('')
     expect(page.locator('#workout-progress')).to_have_attribute('value','0')
+    page.locator('#reps_0').fill('12')
     page.get_by_label('Weight (lb)').fill('40.99')
     page.get_by_label('Increase weight next time',exact=True).check()
     expect(page.get_by_label('Weight (lb)')).to_have_value('40.9')
@@ -58,22 +59,22 @@ def test_workout_autosave_navigation_recovery_finish_and_themes(workout_page):
     expect(page.locator('#workout-progress')).to_have_attribute('value','0')
     page.get_by_text('More',exact=True).click()
     page.get_by_text('Workout overview',exact=True).click()
-    expect(page.locator('[data-entry-state]').first).to_have_text('40.9 lb')
+    expect(page.locator('[data-entry-state]').first).to_have_text('40.9 lb; Set 1: 12 reps; Set 2: Not recorded; Set 3: Not recorded')
     page.reload()
     expect(page.get_by_label('Weight (lb)')).to_have_value('40.9')
     page.get_by_role('link',name='Next',exact=True).click()
     expect(page.get_by_role('heading',name='Plank',exact=True)).to_be_visible()
-    expect(page.get_by_label('Minutes')).to_have_value('')
+    expect(page.locator('#minutes_0')).to_have_value('')
     expect(page.locator('#workout-progress')).to_have_attribute('value','1')
-    page.get_by_label('Minutes').fill('1')
+    page.locator('#minutes_0').fill('1')
     expect(page.locator('#save-status')).to_have_text('✓ Saved')
-    expect(page.get_by_label('Minutes')).to_be_focused()
-    expect(page.get_by_label('Seconds')).to_have_value('')
-    page.get_by_label('Minutes').blur()
-    expect(page.get_by_label('Seconds')).to_have_value('0')
-    page.get_by_label('Seconds').fill('-1')
+    expect(page.locator('#minutes_0')).to_be_focused()
+    expect(page.locator('#seconds_0')).to_have_value('')
+    page.locator('#minutes_0').blur()
+    expect(page.locator('#seconds_0')).to_have_value('0')
+    page.locator('#seconds_0').fill('-1')
     expect(page.locator('#save-error')).to_contain_text('Not saved:')
-    page.get_by_label('Seconds').fill('5')
+    page.locator('#seconds_0').fill('5')
     expect(page.locator('#save-status')).to_have_text('✓ Saved')
     expect(page.locator('#workout-progress')).to_have_attribute('value','1')
     page.get_by_text('More',exact=True).click()
@@ -87,16 +88,16 @@ def test_workout_autosave_navigation_recovery_finish_and_themes(workout_page):
     for width in (320,768,1280):
         page.set_viewport_size({'width':width,'height':800})
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-    page.get_by_label('Seconds').focus()
-    assert page.get_by_label('Seconds').evaluate('element=>element===document.activeElement')
+    page.locator('#seconds_0').focus()
+    assert page.locator('#seconds_0').evaluate('element=>element===document.activeElement')
     # Immediate Finish must flush the most recent edit before atomic completion.
-    page.get_by_label('Seconds').fill('6')
+    page.locator('#seconds_0').fill('6')
     page.get_by_role('button',name='Finish & Save',exact=True).click()
     expect(page.get_by_role('heading',name='Workout saved',exact=True)).to_be_visible()
-    expect(page.get_by_text('Plank — 01:06',exact=True)).to_be_visible()
+    expect(page.get_by_text('Plank — Set 1: 1:06; Set 2: Skipped; Set 3: Skipped',exact=True)).to_be_visible()
     with database_session(root) as db:
         assert db.execute("SELECT status FROM workout_sessions").fetchone()[0]=='completed'
-        assert db.execute("SELECT actual_duration_seconds FROM workout_entries WHERE measurement_type='time'").fetchone()[0]==66
+        assert db.execute("SELECT actual_duration_seconds FROM workout_sets WHERE actual_duration_seconds IS NOT NULL").fetchone()[0]==66
     page.goto(routine_path)
     page.get_by_role('button',name='Start workout',exact=True).click()
     expect(page.get_by_label('Weight (lb)')).to_have_value('')
@@ -125,7 +126,10 @@ def test_discard_cancel_ok_and_all_skipped_confirmation(workout_page):
     page.get_by_role('checkbox').check()
     expect(page.get_by_role('button',name='OK',exact=True)).to_be_enabled()
     page.get_by_role('button',name='OK',exact=True).click()
-    expect(page.get_by_role('heading',name='Workout discarded',exact=True)).to_be_visible()
+    expect(page.get_by_role('heading',name='Ready for a workout?',exact=True)).to_be_visible()
+    with database_session(root) as db:
+        for table in ("workout_sessions", "workout_entries", "workout_sets"):
+            assert db.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0
     page.goto(routine_path);page.get_by_role('button',name='Start workout',exact=True).click()
     page.get_by_role('button',name='Finish & Save',exact=True).click()
     expect(page.get_by_role('alert')).to_contain_text('Confirm that you want')
@@ -133,7 +137,10 @@ def test_discard_cancel_ok_and_all_skipped_confirmation(workout_page):
     page.get_by_role('button',name='Finish & Save',exact=True).click()
     expect(page.get_by_role('heading',name='Workout saved',exact=True)).to_be_visible()
     with database_session(root) as db:
-        assert db.execute('SELECT count(*) FROM workout_entries WHERE actual_weight_tenths_lb IS NULL AND actual_duration_seconds IS NULL').fetchone()[0]==4
+        assert db.execute('SELECT count(*) FROM workout_sessions').fetchone()[0]==1
+        assert db.execute('SELECT count(*) FROM workout_entries WHERE actual_weight_tenths_lb IS NULL').fetchone()[0]==2
+        skipped = db.execute("SELECT status,actual_reps,actual_duration_seconds FROM workout_sets")
+        assert list(map(tuple, skipped)) == [('skipped', None, None)] * 6
 
 
 def test_offline_failure_and_concurrent_tab_conflict(workout_page):
@@ -150,7 +157,7 @@ def test_offline_failure_and_concurrent_tab_conflict(workout_page):
     expect(page.locator('#save-error')).to_contain_text('Not saved:')
     expect(page.get_by_label('Weight (lb)')).to_have_value('41')
     with database_session(root) as db:
-        assert db.execute("SELECT actual_weight_tenths_lb FROM workout_entries WHERE measurement_type='weight'").fetchone()[0]==400
+        assert db.execute("SELECT actual_weight_tenths_lb FROM workout_entries WHERE capabilities=3").fetchone()[0]==400
     page.unroute('**/draft')
     page.get_by_label('Weight (lb)').fill('42.56')
     expect(page.locator('#save-status')).to_have_text('✓ Saved')
@@ -196,5 +203,5 @@ def test_typing_during_held_acknowledgment_serializes_saves(workout_page):
     expect(page.get_by_label('Weight (lb)')).to_have_value('42.5')
     expect(page.locator('#save-status')).to_have_text('✓ Saved')
     with database_session(root) as db:
-        assert db.execute("SELECT actual_weight_tenths_lb FROM workout_entries WHERE measurement_type='weight'").fetchone()[0]==425
+        assert db.execute("SELECT actual_weight_tenths_lb FROM workout_entries WHERE capabilities=3").fetchone()[0]==425
         assert db.execute('SELECT revision FROM workout_sessions').fetchone()[0]==2

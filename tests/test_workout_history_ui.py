@@ -1,5 +1,5 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
-"""Synthetic schema-8 display fixtures and unchanged IANA/DST/correction semantics.
+"""Synthetic schema-16 display fixtures and unchanged IANA/DST/correction semantics.
 
 No production paths are read. Services retain full timestamps even though normal
 HTML omits zone names; deliberate diagnostics still expose them for inspection.
@@ -8,7 +8,8 @@ import pytest
 from workout_tracker import create_app,catalog as c,history as h
 from workout_tracker.storage import database_session
 from test_combined import phase11_root,phase9_root
-from test_history import correction_payload
+from native_workflows import correction as correction_payload
+from workout_tracker.migrations import migrate_storage
 ZONE='America/Indiana/Indianapolis'
 
 
@@ -16,16 +17,23 @@ ZONE='America/Indiana/Indianapolis'
 def ui_data(phase11_root):
     """Freeze all three prescriptions plus a known repeated-hour occurrence."""
     root=phase11_root
+    migrate_storage(root,16)
     with database_session(root,write=True) as db:
         a=c.create_person(db,'UI fixture');b=c.create_person(db,'Separate person')
         r=c.create_routine(db,a,'Three modes')
-        for values in (dict(name='Bench',measurement_type='weight',target_sets='3',target_reps='12',weight_meaning='per hand'),
-                       dict(name='Plank',measurement_type='time',target_sets='2',seconds='45'),
-                       dict(name='Carry',measurement_type='weight_duration',target_sets='1',seconds='360',weight_meaning='total weight')):
+        for values in (dict(name='Bench',capabilities=3,target_sets='3',target_reps='12',weight_basis='per_side'),
+                       dict(name='Plank',capabilities=4,target_sets='2',seconds='45'),
+                       dict(name='Carry',capabilities=5,target_sets='1',seconds='360',weight_basis='total')):
             c.add_entry(db,a,r,values)
-        c.add_entry(db,a,r,dict(name='Cooldown',measurement_type='time',target_sets='1',seconds='30'))
+        c.add_entry(db,a,r,dict(name='Cooldown',capabilities=4,target_sets='1',seconds='30'))
         form=h.prepare(db,a,r,dict(workout_date='2020-11-01',workout_time='01:30',fold='1'),ZONE)
-        saved=h.complete_historical(db,a,form,dict(weight_0='40.99',increase_0='1',seconds_1='45',increase_1='1',weight_2='20',seconds_2='360',increase_2='1'))
+        values = dict(weight_0="40.99", increase_0="1", increase_1="1",
+                      weight_2="20", increase_2="1", status_3_0="skipped")
+        for i, (field, results) in enumerate((("reps",[12]*3), ("seconds",[45]*2), ("seconds",[360]))):
+            for j, value in enumerate(results):
+                values[f"status_{i}_{j}"] = "completed"
+                values[f"{field}_{i}_{j}"] = str(value)
+        saved=h.complete_historical(db,a,form,values)
         review=h.prepare(db,a,r,dict(workout_date='2020-11-02',workout_time='05:30'),ZONE)
     return root,a,b,r,saved,review
 

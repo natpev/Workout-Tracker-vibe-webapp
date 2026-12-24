@@ -29,7 +29,7 @@ def test_navigation_bar_ignores_measurements_and_counts_skipped_next(workout_pag
     expect(page.locator('#save-status')).to_have_text('✓ Saved')
     page.get_by_role('link',name='Next',exact=True).click()
     expect(progress).to_have_attribute('value','1')
-    page.get_by_label('Seconds',exact=True).fill('45')
+    page.locator('#seconds_0').fill('45')
     expect(page.locator('#save-status')).to_have_text('✓ Saved');expect(progress).to_have_attribute('value','1')
     page.get_by_label('Increase duration next time',exact=True).check()
     expect(page.locator('#save-status')).to_have_text('✓ Saved');expect(progress).to_have_attribute('value','1')
@@ -53,8 +53,10 @@ def test_navigation_bar_ignores_measurements_and_counts_skipped_next(workout_pag
     expect(page.get_by_role('heading',name='Workout saved',exact=True)).to_be_visible()
     with database_session(root) as db:
         assert db.execute("SELECT status FROM workout_sessions").fetchone()[0]=='completed'
-        rows=db.execute('SELECT actual_weight_tenths_lb,actual_duration_seconds FROM workout_entries ORDER BY position').fetchall()
-        assert rows[0][0] is None and rows[1][1]==45
+        rows=db.execute('''SELECT e.actual_weight_tenths_lb, s.actual_duration_seconds
+                           FROM workout_entries e JOIN workout_sets s ON e.id=s.entry_id
+                           ORDER BY e.position, s.set_index''').fetchall()
+        assert rows[0][0] is None and rows[3][1]==45
 
 
 @pytest.mark.parametrize('width',[320,1280])
