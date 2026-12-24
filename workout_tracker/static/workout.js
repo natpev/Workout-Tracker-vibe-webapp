@@ -81,13 +81,14 @@
     }
   };
 
-  // Legacy minutes and seconds are one value. Updating only the minutes while
-  // someone is typing "90" seconds would add an extra minute on the next save.
-  // New per-set inputs and repetitions already keep raw text until navigation.
-  const groups = [["weight"], ["minutes", "seconds"]]
-    .map(names => names.map(name => form.elements.namedItem(name)))
-    .filter(inputs => inputs.every(Boolean))
+  // Normalize a duration only after leaving BOTH controls in that set.
+  // Replacing one part while typing "90" could add an extra minute on save.
+  const groups = [...form.querySelectorAll(".duration")]
+    .map(pair => [...pair.querySelectorAll("input")])
+    .filter(inputs => inputs.length === 2)
     .map(inputs => ({inputs, acknowledged: null}));
+  const weightInput = form.elements.namedItem("weight");
+  if (weightInput) groups.push({inputs: [weightInput], acknowledged: null});
 
   const normalize = (group, nextFocus = null) => {
     const {inputs, acknowledged} = group;

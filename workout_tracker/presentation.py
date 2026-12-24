@@ -91,21 +91,3 @@ def correction_changes(before, after):
         for number, (old, new) in enumerate(pairs, 1):
             add(f"Set {number} repetitions", old, new)
     return changes
-
-
-def normalized_audit_display(original_rows, revisions):
-    """Project new correction extensions for display, leaving saved audit JSON intact."""
-    from copy import deepcopy
-    from .normalized_history import derive
-    result = deepcopy(revisions)
-    for revision in result:
-        if not any("normalized" in row for row in revision["after"]["entries"]):
-            continue
-        for side in ("before", "after"):
-            for source, measured in zip(original_rows, revision[side]["entries"]):
-                if source.get("capabilities") is None:
-                    # New audit states already contain durable set results. Only
-                    # the first pre-conversion before-state needs its retained adapter.
-                    value = measured.get("normalized") or derive(dict(source, **measured))
-                    measured["sets"] = value["sets"]
-    return result

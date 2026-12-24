@@ -331,7 +331,6 @@ def parse(entry, values, *, complete=False, finalize=False):
     )
     return dict(
         actual_weight_tenths_lb=weight,
-        actual_duration_seconds=None,
         increase_next_time=increase,
         sets=rows,
     )

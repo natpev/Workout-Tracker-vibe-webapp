@@ -275,7 +275,11 @@ def entered_measurements(rows, values, modern=False):
         fields=measurement_fields(row,values,index)
         if row.get('capabilities') is not None:
             from .measurements import parse
-            result=parse(row,fields,complete=True);result['id']=row['id'];results.append(result);continue
+            result = parse(row,fields,complete=True)
+            if "measurement_type" in row:
+                result["actual_duration_seconds"] = None
+            results.append(dict(result, id=row["id"]))
+            continue
         weight,duration,flag=w.measurement(row,fields)
         result=dict(id=row['id'],actual_weight_tenths_lb=weight,actual_duration_seconds=duration,increase_next_time=flag)
         if modern and row['measurement_type']=='weight' and weight is not None:
@@ -364,8 +368,6 @@ def correct(db, person_id, identity, values):
     after=dict(workout_date=day,workout_time=clock,occurred_at=stamp,entries=entered_measurements(rows,values,db.execute('PRAGMA user_version').fetchone()[0]>=10))
     if canonical(db):
         after.pop("workout_time")
-        for item in after["entries"]:
-            item.pop("actual_duration_seconds",None)
         if after == native.state(parent,rows):
             raise c.ValidationError("No corrected values were changed.")
         return native.revise(db,parent,rows,after)

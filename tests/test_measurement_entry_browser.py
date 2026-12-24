@@ -26,7 +26,7 @@ def unified_root(ui_root):
                 dict(name=name, measurement_type="time", target_sets="1", seconds="45"),
             )
         workouts.start(db, person, routine, "UTC")
-    migrate_storage(ui_root, 15)
+    migrate_storage(ui_root, 16)
     return ui_root
 
 
@@ -61,8 +61,8 @@ def test_legacy_duration_no_cursor_jump_or_double_count(release_page):
     page.goto(f"{base}/people/{row['person_id']}/workouts/{row['id']}/resume")
     page.get_by_role("link", name="Resume workout").click()
     assert "/weigh-in" not in page.url
-    minutes = page.locator("[name=minutes]")
-    seconds = page.locator("[name=seconds]")
+    minutes = page.locator("[name=minutes_0]")
+    seconds = page.locator("[name=seconds_0]")
     expect(seconds).to_have_attribute("inputmode", "numeric")
     for first in ("75", "-1"):
         hold_response(page)
@@ -99,8 +99,9 @@ def test_legacy_duration_no_cursor_jump_or_double_count(release_page):
     expect(seconds).to_have_value("30")
     with database_session(data["root"]) as db:
         entry = workouts.entries(db, row["person_id"], row["id"])[0]
-        assert entry["capabilities"] is None
-        assert entry["actual_duration_seconds"] == 90
+        assert entry["capabilities"] == 4
+        assert "actual_duration_seconds" not in entry
+        assert entry["sets"] == [dict(status="completed", actual_duration_seconds=90, actual_reps=None)]
 
 
 def assert_linked(page, name, error_id):

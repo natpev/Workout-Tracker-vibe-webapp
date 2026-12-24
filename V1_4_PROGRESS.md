@@ -220,3 +220,17 @@ The pre-rebuild comparison now independently checks copied tables, Ego,
 original forms, evidence, basis links, draft checkboxes and provenance, with
 negative tests for a changed routine and internally rehashed incorrect evidence.
 Next port resumed timed draft UI coverage to native set inputs.
+
+Timed drafts checkpoint. Migrate the retained schema 11 draft all the way to
+16 before testing it in Chromium. Use the same pairwise typing protection
+for each set. Autosave acknowledges minute/second pairs by set index and
+normalizes only the acknowledged raw values after leaving both controls.
+Removed sidecar audit reconstruction from the detail page. 135 focused tests
+passed including cursor preservation, delayed successes, rejected input,
+navigation and reload, native conversion, release 1.1 and 1.3 fixtures.
+
+Docker rehearsal change. Build the previous deployed application from the
+pinned 1.3.0 Git tree in the test environment. Older storage now starts the
+previous image before the actual host v4 test builds the candidate. Check the
+recovery image version and validate migrated report counts. A schema 16 code
+update still uses the current image. Verify this change on the full CI runner.

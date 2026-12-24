@@ -84,9 +84,6 @@ def detail(person_id,workout_id):
             parent, rows = h.effective(db, person_id, workout_id)
         original_parent, original_rows = h.original(db, person_id, workout_id)
         revisions = h.audit(db, person_id, workout_id)
-        if db.execute("PRAGMA user_version").fetchone()[0] == 15:
-            from .presentation import normalized_audit_display
-            revisions = normalized_audit_display(original_rows, revisions)
     return render_template('history_detail.html',person=person,workout=parent,entries=rows,audit=revisions,correction_changes=correction_changes,
                            original_workout=original_parent,original_entries=original_rows,display=w.display_measurement,statistics=statistics)
 

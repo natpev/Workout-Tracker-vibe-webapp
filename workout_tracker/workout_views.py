@@ -39,6 +39,14 @@ def request_error(error):
     return render_template('error.html', message=str(error)), code
 
 
+def duration_fields(seconds, suffix):
+    """Return minutes and seconds together, preserving an entirely blank set."""
+    return {
+        "minutes" + suffix: "" if seconds is None else str(seconds // 60),
+        "seconds" + suffix: "" if seconds is None else str(seconds % 60),
+    }
+
+
 def page_context(person_id, session_id, message=None):
     """Read an owned complete snapshot and reference performance before rendering."""
     with connection() as db:
@@ -83,9 +91,7 @@ def page_context(person_id, session_id, message=None):
                 if index in checks:
                     set_values[f'done_{index}']='yes' if checks[index] else 'no'
                 set_values[f'reps_{index}']='' if row['actual_reps'] is None else str(row['actual_reps'])
-                duration=row['actual_duration_seconds']
-                set_values[f'minutes_{index}']='' if duration is None else str(duration//60)
-                set_values[f'seconds_{index}']='' if duration is None else str(duration%60)
+                set_values.update(duration_fields(row["actual_duration_seconds"], f"_{index}"))
         prior, performed = (None, None)
         if parent["status"] == "draft":
             prior, performed = workouts.previous(db, person_id, parent, current)
@@ -143,10 +149,12 @@ def autosave(person_id, session_id):
                         updated_at=parent['updated_at'], current_position=parent['current_position'],
                         weight='' if row['actual_weight_tenths_lb'] is None else f"{row['actual_weight_tenths_lb'] // 10}.{row['actual_weight_tenths_lb'] % 10}",
                         increase=row['increase_next_time'] == 1)
-        if 'actual_duration_seconds' in row:
-            seconds=row['actual_duration_seconds']
-            response.update(minutes='' if seconds is None else str(seconds//60),
-                            seconds='' if seconds is None else str(seconds%60))
+        if row.get("capabilities") is not None:
+            if row["capabilities"] & 4:
+                for index, item in enumerate(row["sets"]):
+                    response.update(duration_fields(item["actual_duration_seconds"], f"_{index}"))
+        else:
+            response.update(duration_fields(row["actual_duration_seconds"], ""))
     return jsonify(response)
 
 
