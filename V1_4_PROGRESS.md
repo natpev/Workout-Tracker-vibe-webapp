@@ -195,3 +195,16 @@ on release/* pushes before merge. A new concurrent CSRF POST test passed on
 13 and 16. Both requests returned the same draft while one simulated Garmin
 request remained blocked. The previous weight row survived byte-for-byte
 at the SQL value level. Next recheck the migrated browser fixtures and Docker.
+
+Verified GitHub run 51445595022 for f40f10b. Logs show 1,002 backend,
+185 Chromium and all 37 Docker tests passed. The earlier local Chromium
+run also completed with 185 passes, plus a separate 39-pass run for Garmin
+and migrated Chromium tests. The earlier local Docker disk failures remain
+documented above. The owner backup is still unavailable in this workspace.
+
+Case 19 in progress. Extracted the old source/audit readers for explicit
+migration, configuration comparison and backup validation. The new reader
+continues to access native sets directly. 79 local tests passed across native
+conversion, schema 15 history, combined measurements and chronology. The
+older web pathways and old-schema fixtures still need further separation.
+Next independently compare source ledger payloads and non-workout records.

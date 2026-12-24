@@ -53,7 +53,7 @@ def classifications(db):
     snapshots keep their own effective bases, including archived conversions.
     """
     from .storage import StorageError
-    from .history import all_completed
+    from .archive_history import all_completed
     for table in ('exercise_defaults', 'routine_exercises'):
         row=db.execute(f"SELECT exercise_id FROM {table} WHERE measurement_type!='time' AND weight_basis='not_configured' LIMIT 1").fetchone()
         if row:

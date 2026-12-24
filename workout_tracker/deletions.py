@@ -172,8 +172,9 @@ def delete_exercise(db,person_id,identity,values):
                 if registry:
                     # Append a no-measurement-change revision so old indexed
                     # browser forms cannot apply a deleted row's value to another.
-                    effective,rows=h.raw_effective(db,registry['person_id'],session_id)
-                    state=h.json_text(h.value_state(effective,rows))
+                    from . import archive_history
+                    effective,rows=archive_history.raw_effective(db,registry['person_id'],session_id)
+                    state=h.json_text(archive_history.value_state(effective,rows))
                     db.execute('INSERT INTO workout_corrections VALUES (?,?,?,?,?,?,?)',
                                (uuid4().hex,session_id,registry['person_id'],effective['correction_revision']+1,w.now().isoformat(),state,state))
         for form in db.execute('SELECT * FROM historical_forms').fetchall():

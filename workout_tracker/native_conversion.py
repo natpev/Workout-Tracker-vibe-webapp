@@ -12,7 +12,7 @@ import json
 import sqlite3
 from uuid import NAMESPACE_URL, uuid5
 
-from . import configuration_protection as protection, history, measurements
+from . import configuration_protection as protection, archive_history as history, measurements
 from .native_schema import OBJECTS
 from .normalized_history import derive
 from .storage import StorageError
@@ -191,7 +191,7 @@ def project(db, report):
             new = allocate(old, sessions, past_sessions, "session") if manual else old
             if draft:
                 parent = dict(row, occurred_at=row["started_at"], correction_revision=0)
-                originals = history.w.entries(db, owner, old)
+                originals = history.live_entries(db, owner, old)
                 effective = originals
             else:
                 parent, originals = history.original(db, owner, old)

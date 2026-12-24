@@ -45,7 +45,7 @@ def logical_check_connection(db,version):
     if version == 16:
         from .native_history import validate
         return validate(db)
-    from . import history as h
+    from . import archive_history as h
     if version>=3:
         for parent in db.execute('SELECT * FROM workout_sessions'):
             started=datetime.fromisoformat(parent['started_at'])

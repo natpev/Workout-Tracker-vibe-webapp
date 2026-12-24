@@ -242,8 +242,9 @@ def test_native_all_skipped_pairs_and_previous_skip_fallback(phase11_root):
         w.finish(db,a,session,values)
         actual=w.entries(db,a,session)[0]
         assert all(actual[k] is None for k in ('actual_weight_tenths_lb','actual_duration_seconds','increase_next_time'))
-        state=h.value_state(*h.original(db,a,session));state['entries'][0]['actual_weight_tenths_lb']=0
-        with pytest.raises(ValueError,match='both'):h.validate_state(*h.original(db,a,session),state)
+        from workout_tracker import archive_history
+        state=archive_history.value_state(*h.original(db,a,session));state['entries'][0]['actual_weight_tenths_lb']=0
+        with pytest.raises(ValueError,match='both'):archive_history.validate_state(*h.original(db,a,session),state)
 
 
 def test_schema8_restore_preserves_damaged_original(phase11_root):

@@ -9,7 +9,7 @@ consistent but incorrect conversion before it can become its own reference.
 from collections import defaultdict
 import json
 
-from . import history
+from . import archive_history as history
 from .storage import StorageError
 
 
@@ -52,7 +52,7 @@ def compare(db, tables, report):
         require(dest["status"] == ("draft" if draft else "completed"), "workout status")
         if draft:
             parent = dict(source, occurred_at=source["started_at"])
-            rows = history.w.entries(db, person, old)
+            rows = history.live_entries(db, person, old)
         else:
             parent, rows = history.effective(db, person, old)
         for field in (

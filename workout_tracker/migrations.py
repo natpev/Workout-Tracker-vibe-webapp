@@ -259,7 +259,7 @@ def _migrate_storage(value, target_version=2):
                 if target_version >= 10 and source['schema_version'] >= 9:
                     # Verify effective values too: immutable source cells alone
                     # would not detect applying a conversion overlay twice.
-                    from .history import all_completed
+                    from .archive_history import all_completed
                     source_connection.row_factory=sqlite3.Row
                     target_connection.row_factory=sqlite3.Row
                     for person, in source_connection.execute('SELECT id FROM people'):

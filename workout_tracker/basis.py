@@ -75,7 +75,7 @@ def validate(db):
     Original basis columns remain immutable; later ordinary corrections may
     change actuals, but never silently reverse/reapply a recorded conversion.
     """
-    from . import history as h
+    from . import archive_history as h
     try:
         chains={};entry_bases={};linked={}
         for event in db.execute('SELECT * FROM basis_transitions ORDER BY person_id,exercise_id,revision'):

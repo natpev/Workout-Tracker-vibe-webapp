@@ -135,18 +135,8 @@ def entries(db, person_id, session_id):
     if db.execute("PRAGMA user_version").fetchone()[0] == 16:
         from .native_history import read
         return read(db,person_id,session_id,parent["status"])[1]
-    rows = db.execute("SELECT * FROM workout_entries WHERE session_id=? AND person_id=? ORDER BY position",
-                      (session_id, person_id)).fetchall()
-    if len(rows) != parent['entry_count'] or [r['position'] for r in rows] != list(range(len(rows))):
-        raise StorageError("Workout snapshot consistency verification failed.")
-    from .repetitions import decode
-    result=[decode(row,partial=parent['status']!='completed') for row in rows]
-    if db.execute('PRAGMA user_version').fetchone()[0]>=11 and parent['status']=='draft':
-        for row in result:
-            if row['measurement_type']=='weight' and row.get('actual_reps') is None:
-                row['actual_reps']=[None]*row['target_sets']
-    from .measurements import read
-    return [read(db,row) for row in result]
+    from .archive_history import live_entries
+    return live_entries(db, person_id, session_id)
 
 
 def start(db, person_id, routine_id, zone):
