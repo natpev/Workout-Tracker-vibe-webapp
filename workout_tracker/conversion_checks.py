@@ -122,9 +122,10 @@ def check_evidence(db, link, source, draft, rows, evidence):
         if "origins" not in row:
             continue
         lineage = [dict(value) for value in row["origins"]]
-        if row["prefer_legacy_duration"] and row["legacy_duration_seconds"] is not None:
+        if row["legacy_duration_seconds"] is not None:
             for item, origin in zip(row["sets"], lineage, strict=True):
-                if item["status"] == "completed":
+                if (item["status"] == "completed"
+                        and origin["actual_duration_seconds"] == "prescription"):
                     origin["actual_duration_seconds"] = "exercise_duration"
         origins[link["entries"][row["id"]]] = lineage
     require(archived["origins"] == origins, "measurement provenance")
@@ -269,15 +270,12 @@ def compare(db, tables, report):
             else:
                 caps = row["capabilities"]
                 expected_sets = [dict(s) for s in row["sets"]]
-                if (
-                    row.get("prefer_legacy_duration")
-                    and row.get("legacy_duration_seconds") is not None
-                ):
-                    for item in expected_sets:
-                        if item["status"] == "completed":
-                            item["actual_duration_seconds"] = row[
-                                "legacy_duration_seconds"
-                            ]
+                recorded = row.get("legacy_duration_seconds")
+                if recorded is not None:
+                    for index, item in enumerate(expected_sets):
+                        source = row["origins"][index]["actual_duration_seconds"]
+                        if item["status"] == "completed" and source == "prescription":
+                            item["actual_duration_seconds"] = recorded
             require(
                 entry["capabilities"] == caps
                 and sets[key] == dict(enumerate(expected_sets)),

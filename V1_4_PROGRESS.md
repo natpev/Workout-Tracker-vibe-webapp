@@ -249,3 +249,13 @@ Local results include 157 backend tests, 55 Library and UI checks and
 pytest run removed another run's temporary directories. Reruns use distinct
 temporary roots. Next migrate workout navigation and active input tests, then
 retire obsolete chart and input branches. No approved backup found here.
+
+Cases 2, 7 and 12. The schema 15 chart-wide duration preference could leave
+a target on an untouched set after a different set was edited. Project each
+set by its source instead. A recorded minute and one correction to 35 seconds
+become 60, 35. Explicit skips remain NULL. Check original bytes, before/after
+audit values, chart maximum and the independent candidate comparison. All
+19 native conversion tests plus eight workout and progress Chromium tests
+passed. Native repeated-hour and typing checks passed six focused scenarios.
+Discard confirmation now also checks all three tables have no draft rows.
+Next separate old Ego Lift fixture generation from production writes.

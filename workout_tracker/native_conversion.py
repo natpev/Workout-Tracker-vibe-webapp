@@ -76,9 +76,12 @@ def measurement(row, draft=False):
     sets = [dict(s) for s in normalized["sets"]]
     origins = [dict(s) for s in normalized["origins"]]
     duration = row["actual_duration_seconds"]
-    if normalized["prefer_legacy_duration"] and duration is not None:
+    # The old preference controlled an entire chart, even if only one
+    # set was corrected. Apply the approved rule to each set independently.
+    if duration is not None:
         for item, origin in zip(sets, origins, strict=True):
-            if item["status"] == "completed":
+            if (item["status"] == "completed"
+                    and origin["actual_duration_seconds"] == "prescription"):
                 item["actual_duration_seconds"] = duration
                 origin["actual_duration_seconds"] = "exercise_duration"
     return dict(record, sets=sets), origins

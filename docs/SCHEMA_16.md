@@ -37,7 +37,9 @@ and weigh-in prompts are gone. Ego Lifts and body weights remain independent.
   exercises with NULL measurements.
 - Copy a recorded exercise duration to each applicable completed set. A two-set
   plank with a 45-second target and a recorded minute becomes 60 and 60 seconds.
-  Keep explicit individual corrections and original targets. Duration charts
+  Keep explicit individual corrections and original targets. If only set two
+  was corrected to 35 seconds, the result is 60 and 35. A skipped set
+  remains skipped with NULL seconds. Duration charts
   show the longest completed set per occurrence.
 - Keep effective weights and their final basis. Audit checks verify earlier
   conversions without converting the saved weight again.

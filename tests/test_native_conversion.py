@@ -749,3 +749,39 @@ def test_assignment_and_revision_scale(tmp_path):
             assert rows[0]["actual_weight_tenths_lb"] == (225 if amended else 200)
             assert [s["actual_reps"] for s in rows[0]["sets"]] == [15, 15]
     assert inspect_storage(root)["schema_version"] == 16
+
+
+@pytest.mark.parametrize("second,expected", [("75", 75), ("35", 35), (None, None)])
+def test_partial_duration_correction_preserves_the_other_set(tmp_path, second, expected):
+    """Schema 15 suppressed the whole chart preference on a single set edit."""
+    from native_workflows import correction
+
+    root = tmp_path / "one-set-edit"
+    person, _, _, ids, _ = legacy(root)
+    migrate_storage(root, 15)
+    with database_session(root, write=True) as db:
+        values = correction(db, person, ids[0], seconds_1_1=second or "")
+        if second is None:
+            values.update(minutes_1_1="", status_1_1="skipped")
+        history.correct(db, person, ids[0], values)
+        plank = history.effective(db, person, ids[0])[1][1]
+        assert not plank["prefer_legacy_duration"]
+        assert plank["legacy_duration_seconds"] == 60
+        assert plank["origins"][0]["actual_duration_seconds"] == "prescription"
+        assert plank["sets"][0]["actual_duration_seconds"] == 45
+    original = selected(root)
+    before = original.read_bytes()
+    migrate_storage(root, 16)
+    assert original.read_bytes() == before
+    with database_session(root) as db:
+        entry = history.effective(db, person, ids[0])[1][1]
+        assert entry["target_duration_seconds"] == 45
+        assert [s["actual_duration_seconds"] for s in entry["sets"]] == [60, expected]
+        assert entry["sets"][1]["status"] == ("skipped" if second is None else "completed")
+        revision, = history.audit(db, person, ids[0])
+        for stage, durations in (("before", [60,60]), ("after", [60,expected])):
+            sets = revision[stage]["entries"][1]["sets"]
+            assert [s["actual_duration_seconds"] for s in sets] == durations
+        charts = history.chart_series(db, person, {"exercise": entry["exercise_id"]})
+        assert charts[0]["points"][0]["raw"] == max(60, expected or 0)
+    assert inspect_storage(root)["schema_version"] == 16
