@@ -4,6 +4,8 @@
 Configuration, paired actuals, immutable snapshots, correction chains, charts,
 CSV and maintenance round trips share real service/SQLite code, never live data.
 """
+from archive_inputs import workouts as source_workouts
+from archive_inputs import history as source_history
 import csv
 import json
 import sqlite3
@@ -61,7 +63,7 @@ def test_defaults_routines_copy_and_mode_switch_independence(phase11_root):
     ('25','1','90',(250,150)),('','','',(None,None)),('0','','1',(0,1))])
 def test_combined_measurements_exact_zero_normalized_and_skipped(weight,minutes,seconds,expected):
     """One pair per exercise; duration never multiplies by the prescribed sets."""
-    actual=w.measurement({'measurement_type':'weight_duration'},dict(weight=weight,minutes=minutes,seconds=seconds,increase='1'))
+    actual=source_workouts.measurement({'measurement_type':'weight_duration'},dict(weight=weight,minutes=minutes,seconds=seconds,increase='1'))
     assert actual[:2]==expected
     assert actual[2]==(None if expected==(None,None) else 1)
 
@@ -72,7 +74,7 @@ def test_combined_measurements_exact_zero_normalized_and_skipped(weight,minutes,
     ({'weight':'20','seconds':'1.5'},'seconds'),({'weight':'20','minutes':'-1'},'minutes')])
 def test_partial_or_malformed_pairs_are_field_errors(values,field):
     """Neither a partial actual nor malformed input can be silently saved as skipped."""
-    with pytest.raises(w.MeasurementError) as error:w.measurement({'measurement_type':'weight_duration'},values)
+    with pytest.raises(w.MeasurementError) as error:source_workouts.measurement({'measurement_type':'weight_duration'},values)
     assert field in error.value.fields
 
 
@@ -116,18 +118,18 @@ def test_history_audits_previous_two_charts_csv_and_backup_restore(phase11_root)
         skipped,_=manual(db,a,r,'2020-01-02',confirm_all_skipped='yes')
         c.update_entry(db,a,r,item,dict(measurement_type='weight_duration',target_sets='2',seconds='90',weight_meaning='per hand'))
         two,_=manual(db,a,r,'2020-01-03',weight_0='25.99',seconds_0='80')
-        before=h.original(db,a,two)[1][0]
-        h.correct(db,a,two,correction_payload(db,a,two,weight_0='30.99',minutes_0='0',seconds_0='120'))
-        assert h.original(db,a,two)[1][0]==before
-        assert h.audit(db,a,two)[0]['after']['entries'][0]['actual_weight_tenths_lb']==309
+        before=source_history.original(db,a,two)[1][0]
+        source_history.correct(db,a,two,correction_payload(db,a,two,weight_0='30.99',minutes_0='0',seconds_0='120'))
+        assert source_history.original(db,a,two)[1][0]==before
+        assert source_history.audit(db,a,two)[0]['after']['entries'][0]['actual_weight_tenths_lb']==309
         with pytest.raises(sqlite3.IntegrityError):db.execute('UPDATE historical_entries SET actual_weight_tenths_lb=999 WHERE session_id=?',(two,))
-        with pytest.raises(w.MeasurementError):h.correct(db,a,two,correction_payload(db,a,two,weight_0='',seconds_0='120'))
-        assert len(h.audit(db,a,two))==1
-        current,_=w.start(db,a,r,'UTC');parent=w.session(db,a,current);entry=w.entries(db,a,current)[0]
+        with pytest.raises(w.MeasurementError):source_history.correct(db,a,two,correction_payload(db,a,two,weight_0='',seconds_0='120'))
+        assert len(source_history.audit(db,a,two))==1
+        current,_=source_workouts.start(db,a,r,'UTC');parent=w.session(db,a,current);entry=source_workouts.entries(db,a,current)[0]
     migrate_storage(root,16)
     with database_session(root) as db:
         parent=w.session(db,a,current)
-        entry=w.entries(db,a,current)[0]
+        entry=source_workouts.entries(db,a,current)[0]
         previous,_=w.previous(db,a,parent,entry)
         assert (previous['actual_weight_tenths_lb'],previous['sets'][0]['actual_duration_seconds'])==(309,120)
         charts=h.chart_series(db,a,{})
@@ -150,7 +152,7 @@ def test_history_audits_previous_two_charts_csv_and_backup_restore(phase11_root)
     restored=m.restore(root,backup['id'],uuid4().hex,confirm=True)
     assert restored['status']=='succeeded' and selected(root)!=original and original.exists()
     with database_session(root) as db:
-        assert [s['actual_duration_seconds'] for s in h.effective(db,a,two)[1][0]['sets']]==[120,120]
+        assert [s['actual_duration_seconds'] for s in source_history.effective(db,a,two)[1][0]['sets']]==[120,120]
 
 
 def test_schema8_preserves_every_schema7_value_and_trigger(phase9_root):
@@ -160,9 +162,9 @@ def test_schema8_preserves_every_schema7_value_and_trigger(phase9_root):
     with database_session(root,write=True) as db:
         a,b,r,other,e=household(db)
         saved,_=manual(db,a,r,'2020-01-01',weight_0='0')
-        h.correct(db,a,saved,correction_payload(db,a,saved,weight_0='40.99'))
-        w.start(db,b,other,'UTC')
-        h.prepare(db,a,r,dict(workout_date='2020-01-02',workout_time=''),'UTC')
+        source_history.correct(db,a,saved,correction_payload(db,a,saved,weight_0='40.99'))
+        source_workouts.start(db,b,other,'UTC')
+        source_history.prepare(db,a,r,dict(workout_date='2020-01-02',workout_time=''),'UTC')
         tables=[row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")]
         before={name:[tuple(row) for row in db.execute(f'SELECT * FROM {name} ORDER BY 1')] for name in tables}
         triggers=dict(db.execute("SELECT name,sql FROM sqlite_schema WHERE type='trigger'"))
@@ -202,7 +204,7 @@ def test_schema8_failure_retains_original(phase9_root,failure):
 def test_sql_rejects_partial_pairs(phase11_root):
     """CHECK constraints are independent of forms; a partial pair is never valid SQL."""
     with database_session(phase11_root,write=True) as db:
-        a,b,r,e,item=seed(db);session,_=w.start(db,a,r,'UTC')
+        a,b,r,e,item=seed(db);session,_=source_workouts.start(db,a,r,'UTC')
         for statement in ("actual_weight_tenths_lb=0,increase_next_time=0","actual_duration_seconds=45,increase_next_time=0"):
             with pytest.raises(sqlite3.IntegrityError):db.execute('UPDATE workout_entries SET '+statement)
 
@@ -243,25 +245,25 @@ def test_native_all_skipped_pairs_and_previous_skip_fallback(phase11_root):
         a,b,r,e,item=seed(db)
         manual(db,a,r,'2020-01-01',weight_0='20',seconds_0='360',increase_0='1')
         manual(db,a,r,'2020-01-02',confirm_all_skipped='yes')
-        session,_=w.start(db,a,r,'UTC');parent=w.session(db,a,session);row=w.entries(db,a,session)[0]
+        session,_=source_workouts.start(db,a,r,'UTC');parent=w.session(db,a,session);row=source_workouts.entries(db,a,session)[0]
         values=dict(revision='0',entry_id=row['id'],current_position='0')
-        with pytest.raises(w.AllSkipped):w.finish(db,a,session,values)
+        with pytest.raises(w.AllSkipped):source_workouts.finish(db,a,session,values)
         # The service increments a revision inside this test transaction; a real
         # rejected request rolls back. Use the current revision for confirmation.
         values.update(revision=str(w.session(db,a,session)['revision']),confirm_all_skipped='yes')
-        w.finish(db,a,session,values)
-        actual=w.entries(db,a,session)[0]
+        source_workouts.finish(db,a,session,values)
+        actual=source_workouts.entries(db,a,session)[0]
         assert all(actual[k] is None for k in ('actual_weight_tenths_lb','actual_duration_seconds','increase_next_time'))
         from workout_tracker import archive_history
-        state=archive_history.value_state(*h.original(db,a,session));state['entries'][0]['actual_weight_tenths_lb']=0
-        with pytest.raises(ValueError,match='both'):archive_history.validate_state(*h.original(db,a,session),state)
+        state=archive_history.value_state(*source_history.original(db,a,session));state['entries'][0]['actual_weight_tenths_lb']=0
+        with pytest.raises(ValueError,match='both'):archive_history.validate_state(*source_history.original(db,a,session),state)
 
 
     migrate_storage(phase11_root,16)
     with database_session(phase11_root,write=True) as db:
-        session,_=w.start(db,a,r,'UTC')
+        session,_=source_workouts.start(db,a,r,'UTC')
         parent=w.session(db,a,session)
-        row=w.entries(db,a,session)[0]
+        row=source_workouts.entries(db,a,session)[0]
         previous,last=w.previous(db,a,parent,row)
         assert previous['actual_weight_tenths_lb'] is None and previous['sets'][0]['actual_duration_seconds'] is None
         assert last['actual_weight_tenths_lb']==200 and last['sets'][0]['actual_duration_seconds']==360 and last['increase_next_time']==1

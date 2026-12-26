@@ -5,6 +5,8 @@ Fixtures exercise native/historical chronology, append-only audit, effective
 queries, NULL/zero semantics and independence from active drafts and definitions.
 """
 
+from archive_inputs import workouts as source_workouts
+from archive_inputs import history as source_history
 from datetime import datetime, timezone
 import sqlite3
 from unittest.mock import patch
@@ -26,13 +28,13 @@ def seed(db):
 
 def manual(db,a,r,day,**measurements):
     """Prepare/save an independent synthetic past workout, no active-draft mutation."""
-    form=h.prepare(db,a,r,dict(workout_date=day,workout_time=''), 'UTC')
-    return h.complete_historical(db,a,form,measurements),form
+    form=source_history.prepare(db,a,r,dict(workout_date=day,workout_time=''), 'UTC')
+    return source_history.complete_historical(db,a,form,measurements),form
 
 
 def correction_payload(db,a,identity,**changes):
     """Build a complete current form for deliberate, revision-checked correction."""
-    parent,rows=h.effective(db,a,identity)
+    parent,rows=source_history.effective(db,a,identity)
     values=dict(workout_date=parent['workout_date'],workout_time=parent['workout_time'] or '',correction_revision=str(parent['correction_revision']),confirm='yes')
     for i,row in enumerate(rows):
         if row['actual_weight_tenths_lb'] is not None:
@@ -47,23 +49,23 @@ def correction_payload(db,a,identity,**changes):
 def test_manual_entry_preserves_draft_zero_null_and_snapshots(phase4_root):
     """Historical completion does not compete with the active draft or lose skipped rows."""
     with database_session(phase4_root,write=True) as db:
-        a,b,r,item=seed(db);draft,_=w.start(db,a,r,'UTC')
-        original_draft=[dict(row) for row in w.entries(db,a,draft)]
-        form=h.prepare(db,a,r,dict(workout_date='2020-01-02',workout_time=''), 'UTC')
+        a,b,r,item=seed(db);draft,_=source_workouts.start(db,a,r,'UTC')
+        original_draft=[dict(row) for row in source_workouts.entries(db,a,draft)]
+        form=source_history.prepare(db,a,r,dict(workout_date='2020-01-02',workout_time=''), 'UTC')
         c.update_definition(db,a,original_draft[0]['exercise_id'],'Changed','rename')
         c.update_entry(db,a,r,item,dict(measurement_type='time',target_sets='9',minutes='1',seconds='0'))
         db.execute('UPDATE routines SET archived=1 WHERE id=?',(r,))
-        identity=h.complete_historical(db,a,form,{'weight_0':'0','increase_0':'1'})
-        assert h.complete_historical(db,a,form,{'weight_0':'99'})==identity
-        parent,rows=h.effective(db,a,identity)
+        identity=source_history.complete_historical(db,a,form,{'weight_0':'0','increase_0':'1'})
+        assert source_history.complete_historical(db,a,form,{'weight_0':'99'})==identity
+        parent,rows=source_history.effective(db,a,identity)
         assert parent['workout_time'] is None and parent['occurred_at'] is None
         assert parent['workout_date']=='2020-01-02' and parent['entered_at']>parent['workout_date']
         assert rows[0]['name']=='Bench' and rows[0]['target_reps']==12 and rows[0]['notes']=='Original note'
         assert rows[0]['actual_weight_tenths_lb']==0 and rows[1]['actual_duration_seconds'] is None
-        assert w.active(db,a)['id']==draft and [dict(row) for row in w.entries(db,a,draft)]==original_draft
-        assert len(h.all_completed(db,a))==1 and h.all_completed(db,b)==[]
-        with pytest.raises(c.MissingRecord): h.effective(db,b,identity)
-        with pytest.raises(c.MissingRecord): h.complete_historical(db,b,form,{})
+        assert w.active(db,a)['id']==draft and [dict(row) for row in source_workouts.entries(db,a,draft)]==original_draft
+        assert len(source_history.all_completed(db,a))==1 and source_history.all_completed(db,b)==[]
+        with pytest.raises(c.MissingRecord): source_history.effective(db,b,identity)
+        with pytest.raises(c.MissingRecord): source_history.complete_historical(db,b,form,{})
         assert db.execute('PRAGMA foreign_key_check').fetchall()==[]
 
 
@@ -138,13 +140,13 @@ def test_append_only_correction_audit_effective_readers_and_previous(native_root
 def test_native_completed_protection_and_correction_registry(phase4_root):
     """Phase 3 triggers remain active; native completion registers an owned correction target."""
     with database_session(phase4_root,write=True) as db:
-        a,_,r,_=seed(db);identity,_=w.start(db,a,r,'UTC');entry=w.entries(db,a,identity)[0]
-        w.finish(db,a,identity,dict(revision='0',entry_id=entry['id'],current_position='0',weight='0'))
+        a,_,r,_=seed(db);identity,_=source_workouts.start(db,a,r,'UTC');entry=source_workouts.entries(db,a,identity)[0]
+        source_workouts.finish(db,a,identity,dict(revision='0',entry_id=entry['id'],current_position='0',weight='0'))
         base=tuple(db.execute('SELECT * FROM workout_entries WHERE id=?',(entry['id'],)).fetchone())
         payload=correction_payload(db,a,identity,weight_0='40.99')
-        h.correct(db,a,identity,payload)
+        source_history.correct(db,a,identity,payload)
         assert tuple(db.execute('SELECT * FROM workout_entries WHERE id=?',(entry['id'],)).fetchone())==base
-        assert h.effective(db,a,identity)[1][0]['actual_weight_tenths_lb']==409
+        assert source_history.effective(db,a,identity)[1][0]['actual_weight_tenths_lb']==409
         with pytest.raises(sqlite3.IntegrityError): db.execute('UPDATE workout_entries SET actual_weight_tenths_lb=100 WHERE id=?',(entry['id'],))
         with pytest.raises(sqlite3.IntegrityError): db.execute("UPDATE workout_sessions SET workout_date='2020-01-01' WHERE id=?",(identity,))
 
@@ -153,11 +155,11 @@ def test_native_completed_protection_and_correction_registry(phase4_root):
 def test_invalid_manual_entry_rolls_back_and_keeps_current_draft(phase4_root,values):
     """Invalid form data cannot leave a partial historical completion."""
     with database_session(phase4_root,write=True) as db:
-        a,_,r,_=seed(db);draft,_=w.start(db,a,r,'UTC')
-        form=h.prepare(db,a,r,dict(workout_date='2020-01-01',workout_time=''),'UTC')
+        a,_,r,_=seed(db);draft,_=source_workouts.start(db,a,r,'UTC')
+        form=source_history.prepare(db,a,r,dict(workout_date='2020-01-01',workout_time=''),'UTC')
     with pytest.raises(c.ValidationError):
         with database_session(phase4_root,write=True) as db:
-            h.complete_historical(db,a,form,values)
+            source_history.complete_historical(db,a,form,values)
     with database_session(phase4_root) as db:
         assert db.execute('SELECT count(*) FROM historical_workouts').fetchone()[0]==0
         assert w.active(db,a)['id']==draft
@@ -181,24 +183,24 @@ def test_atomic_manual_failure_and_concurrent_corrections(phase4_root):
     from workout_tracker.storage import StorageError
     with database_session(phase4_root,write=True) as db:
         a,_,r,_=seed(db)
-        form=h.prepare(db,a,r,dict(workout_date='2020-01-01',workout_time=''),'UTC')
+        form=source_history.prepare(db,a,r,dict(workout_date='2020-01-01',workout_time=''),'UTC')
     with pytest.raises(StorageError):
         with database_session(phase4_root,write=True) as db:
             # A duplicate synthetic entry ID fails only after parent/first entry
             # insertion, proving the whole write rolls back, including registry.
-            with patch.object(h,'uuid4',return_value=UUID(int=1)):
-                h.complete_historical(db,a,form,{'weight_0':'40'})
+            with patch.object(source_history,'uuid4',return_value=UUID(int=1)):
+                source_history.complete_historical(db,a,form,{'weight_0':'40'})
     with database_session(phase4_root,write=True) as db:
         assert db.execute('SELECT count(*) FROM historical_workouts').fetchone()[0]==0
         assert db.execute('SELECT count(*) FROM workout_registry').fetchone()[0]==0
-        identity=h.complete_historical(db,a,form,{'weight_0':'40'})
+        identity=source_history.complete_historical(db,a,form,{'weight_0':'40'})
         payload=correction_payload(db,a,identity,weight_0='42.56')
 
     def apply(_):
         """Use separate locked connections like independent browser workers."""
         try:
             with database_session(phase4_root,write=True) as db:
-                h.correct(db,a,identity,payload)
+                source_history.correct(db,a,identity,payload)
             return 'saved'
         except w.RevisionConflict:
             return 'conflict'
@@ -207,7 +209,7 @@ def test_atomic_manual_failure_and_concurrent_corrections(phase4_root):
         assert sorted(pool.map(apply,range(2)))==['conflict','saved']
     with database_session(phase4_root) as db:
         assert db.execute('SELECT count(*) FROM workout_corrections').fetchone()[0]==1
-        assert h.effective(db,a,identity)[1][0]['actual_weight_tenths_lb']==425
+        assert source_history.effective(db,a,identity)[1][0]['actual_weight_tenths_lb']==425
 
 
 def test_corrected_date_changes_previous_performance_reference(native_root):
@@ -259,16 +261,16 @@ def test_repeated_hour_order_and_fold_only_correction(phase4_root):
     with patch.object(w,'now',return_value=datetime(2026,11,6,12,tzinfo=timezone.utc)):
         with database_session(phase4_root,write=True) as db:
             a,_,r,_=seed(db)
-            late_form=h.prepare(db,a,r,dict(workout_date='2026-11-01',workout_time='01:30',fold='1'),'America/Indiana/Indianapolis')
-            late=h.complete_historical(db,a,late_form,{'weight_0':'40'})
-            early_form=h.prepare(db,a,r,dict(workout_date='2026-11-01',workout_time='01:30',fold='0'),'America/Indiana/Indianapolis')
-            early=h.complete_historical(db,a,early_form,{'weight_0':'40'})
-            assert [parent['id'] for parent,_ in h.all_completed(db,a)]==[late,early]
-            before=h.effective(db,a,early)[0]['occurred_at']
+            late_form=source_history.prepare(db,a,r,dict(workout_date='2026-11-01',workout_time='01:30',fold='1'),'America/Indiana/Indianapolis')
+            late=source_history.complete_historical(db,a,late_form,{'weight_0':'40'})
+            early_form=source_history.prepare(db,a,r,dict(workout_date='2026-11-01',workout_time='01:30',fold='0'),'America/Indiana/Indianapolis')
+            early=source_history.complete_historical(db,a,early_form,{'weight_0':'40'})
+            assert [parent['id'] for parent,_ in source_history.all_completed(db,a)]==[late,early]
+            before=source_history.effective(db,a,early)[0]['occurred_at']
             payload=correction_payload(db,a,early,fold='1')
-            assert h.correct(db,a,early,payload)==1
-            after=h.effective(db,a,early)[0]['occurred_at']
+            assert source_history.correct(db,a,early,payload)==1
+            after=source_history.effective(db,a,early)[0]['occurred_at']
             assert before!=after
             assert datetime.fromisoformat(after).hour==6
-            assert h.audit(db,a,early)[0]['before']['occurred_at']==before
-            assert h.audit(db,a,early)[0]['after']['occurred_at']==after
+            assert source_history.audit(db,a,early)[0]['before']['occurred_at']==before
+            assert source_history.audit(db,a,early)[0]['after']['occurred_at']==after

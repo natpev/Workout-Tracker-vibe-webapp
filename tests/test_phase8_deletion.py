@@ -4,6 +4,8 @@
 Real locked transactions verify original migration files, immutable guards,
 NULL/zero, cross-person erasure, audit projection and retained routine history.
 """
+from archive_inputs import workouts as source_workouts
+from archive_inputs import history as source_history
 import json
 import sqlite3
 from unittest.mock import patch
@@ -48,8 +50,8 @@ def test_migration6_preserves_all_original_cells_and_sources(phase4_root):
     with database_session(root,write=True) as db:
         a,b,r,other,e=household(db)
         identity,_=manual(db,a,r,'2020-01-01',weight_0='0')
-        h.correct(db,a,identity,correction_payload(db,a,identity,weight_0='40.99'))
-        w.start(db,b,other,'UTC');before=cells(db)
+        source_history.correct(db,a,identity,correction_payload(db,a,identity,weight_0='40.99'))
+        source_workouts.start(db,b,other,'UTC');before=cells(db)
     original=selected(root);source=original.read_bytes();manifest=(root/'config/active.json').read_bytes()
     assert migrate_storage(root,6)['schema_version']==6
     assert original.read_bytes()==source and selected(root)!=original
@@ -196,7 +198,7 @@ def test_schema6_backup_restore_and_removed_data_in_old_backups(phase8_root):
     assert m.restore(root,old['id'],uuid4().hex,True)['status']=='succeeded'
     with database_session(root) as db:
         assert c.definition(db,a,e)['id']==e
-        assert h.effective(db,a,identity)[1][0]['actual_weight_tenths_lb']==0
+        assert source_history.effective(db,a,identity)[1][0]['actual_weight_tenths_lb']==0
     logical_check(selected(root),16)
 
 
@@ -221,6 +223,6 @@ def test_detached_routine_insert_ownership_guards(phase8_root):
     """Removing historical routine FKs does not permit new cross-person snapshots."""
     with database_session(phase8_root,write=True) as db:
         a,b,r,other,e=household(db)
-        form=h.prepare(db,a,r,dict(workout_date='2020-01-01',workout_time=''),'UTC')
+        form=source_history.prepare(db,a,r,dict(workout_date='2020-01-01',workout_time=''),'UTC')
         with pytest.raises(sqlite3.IntegrityError):
             db.execute('INSERT INTO historical_forms SELECT ?,?,routine_id,routine_name,timezone,workout_date,workout_time,occurred_at,prepared_at,snapshots_json FROM historical_forms WHERE id=?',('forged',b,form))

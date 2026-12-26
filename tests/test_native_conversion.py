@@ -1,6 +1,8 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
 """Exercise real released storage and activation on disposable databases."""
 
+from archive_inputs import workouts as source_workouts
+from archive_inputs import history as source_history
 import json
 from unittest.mock import patch
 from uuid import uuid4
@@ -46,7 +48,7 @@ def test_verified_form_counts_and_zeroes(tmp_path):
             )
         expected = set()
         for i in range(32):
-            form = history.prepare(
+            form = source_history.prepare(
                 db,
                 person,
                 routine,
@@ -58,8 +60,8 @@ def test_verified_form_counts_and_zeroes(tmp_path):
                     f"status_{j}_{k}": "skipped" for j in range(7) for k in range(2)
                 }
                 values.update(status_0_0="completed", reps_0_0="0")
-                expected.add(history.complete_historical(db, person, form, values))
-        draft, _ = workouts.start(db, person, routine, "UTC")
+                expected.add(source_history.complete_historical(db, person, form, values))
+        draft, _ = source_workouts.start(db, person, routine, "UTC")
     original = selected(root)
     content = original.read_bytes()
     migrate_storage(root, 16)
@@ -264,7 +266,7 @@ def test_approved_scale_rehearsal(tmp_path):
                     dict(exercise_id=ids[i], use_library_defaults="yes"),
                 )
         for i in range(32):
-            session = history.prepare(
+            session = source_history.prepare(
                 db,
                 owner,
                 routines[int(i >= 19)],
@@ -279,15 +281,15 @@ def test_approved_scale_rehearsal(tmp_path):
                 values["seconds_0"] = "60" if i < 5 else "45"
             if i < 9:
                 values.pop("weight_1")
-            history.complete_historical(db, owner, session, values)
+            source_history.complete_historical(db, owner, session, values)
         for i in range(13):
-            draft, _ = workouts.start(db, owner, routines[2 if i < 10 else 1], "UTC")
-            workouts.discard(db, owner, draft, dict(revision="0", confirm="yes"))
+            draft, _ = source_workouts.start(db, owner, routines[2 if i < 10 else 1], "UTC")
+            source_workouts.discard(db, owner, draft, dict(revision="0", confirm="yes"))
         for routine in (routines[2], routines[2], routines[1]):
-            live, _ = workouts.start(db, owner, routine, "UTC")
-            entries = workouts.entries(db, owner, live)
+            live, _ = source_workouts.start(db, owner, routine, "UTC")
+            entries = source_workouts.entries(db, owner, live)
             for i, entry in enumerate(entries):
-                save = workouts.finish if i + 1 == len(entries) else workouts.update
+                save = source_workouts.finish if i + 1 == len(entries) else source_workouts.update
                 save(
                     db,
                     owner,
@@ -302,9 +304,9 @@ def test_approved_scale_rehearsal(tmp_path):
     migrate_storage(root, 15)
     with database_session(root, write=True) as db:
         for i in range(3):
-            live, _ = workouts.start(db, owner, routines[2], "UTC")
-            first = workouts.entries(db, owner, live)[0]
-            workouts.finish(
+            live, _ = source_workouts.start(db, owner, routines[2], "UTC")
+            first = source_workouts.entries(db, owner, live)[0]
+            source_workouts.finish(
                 db,
                 owner,
                 live,
@@ -318,8 +320,8 @@ def test_approved_scale_rehearsal(tmp_path):
                     reps_1="15",
                 ),
             )
-        draft, _ = workouts.start(db, owner, routines[2], "UTC")
-        stored = workouts.entries(db, owner, draft)
+        draft, _ = source_workouts.start(db, owner, routines[2], "UTC")
+        stored = source_workouts.entries(db, owner, draft)
         assert len(stored) == 8 and sum(len(e["sets"]) for e in stored) == 22
         assert db.execute("SELECT count(*) FROM workout_registry").fetchone()[0] == 36
     original = selected(root)
@@ -342,7 +344,7 @@ def test_approved_scale_rehearsal(tmp_path):
     assert cases["11"] == dict(manual_workouts=30, entries=210)
     assert cases["14"]["repointed_sessions"] == 36
     with database_session(root, write=True) as db:
-        completed = history.all_completed(db, owner)
+        completed = source_history.all_completed(db, owner)
         assert len(completed) == 36
         assert (
             sum(
@@ -352,8 +354,8 @@ def test_approved_scale_rehearsal(tmp_path):
             )
             == 5
         )
-        assert workouts.start(db, owner, routines[2], "UTC") == (draft, False)
-        resumed = workouts.entries(db, owner, draft)
+        assert source_workouts.start(db, owner, routines[2], "UTC") == (draft, False)
+        resumed = source_workouts.entries(db, owner, draft)
         assert [[e["id"], e["exercise_id"], e["sets"]] for e in resumed] == [
             [e["id"], e["exercise_id"], e["sets"]] for e in stored
         ]
@@ -362,7 +364,7 @@ def test_approved_scale_rehearsal(tmp_path):
             for r in resumed
             for s in r["sets"]
         )
-        workouts.finish(
+        source_workouts.finish(
             db,
             owner,
             draft,
@@ -376,7 +378,7 @@ def test_approved_scale_rehearsal(tmp_path):
                 reps_1="15",
             ),
         )
-        assert len(history.all_completed(db, owner)) == 37
+        assert len(source_history.all_completed(db, owner)) == 37
     assert inspect_storage(root)["schema_version"] == 16
 
 
@@ -488,7 +490,7 @@ def test_migrated_deletion_projects_evidence_and_ego(tmp_path):
     person, _, _, ids, _ = legacy(root)
     migrate_storage(root, 15)
     with database_session(root, write=True) as db:
-        exercise = history.effective(db, person, ids[0])[1][0]["exercise_id"]
+        exercise = source_history.effective(db, person, ids[0])[1][0]["exercise_id"]
         from archive_fixtures import archived_lift
         archived_lift(db, person, exercise)
     migrate_storage(root, 16)
@@ -505,7 +507,7 @@ def test_migrated_deletion_projects_evidence_and_ego(tmp_path):
             db, person, exercise, approval(db, "exercise", exercise, person)
         )
         assert not ego_lifts.history(db, person)
-        assert len(history.effective(db, person, ids[0])[1]) == 2
+        assert len(source_history.effective(db, person, ids[0])[1]) == 2
         assert not db.execute(
             "SELECT 1 FROM migration_evidence WHERE instr(record_json,?)", (exercise,)
         ).fetchone()
@@ -537,20 +539,20 @@ def test_overlapping_identifiers_and_partial_draft(tmp_path):
                     weight_basis="total",
                 ),
             )
-        form = history.prepare(
+        form = source_history.prepare(
             db, person, routine, dict(workout_date="2020-01-01", workout_time=""), "UTC"
         )
-        old = history.complete_historical(
+        old = source_history.complete_historical(
             db, person, form, dict(weight_0="40", reps_0_0="12", reps_0_1="0")
         )
-        source = history.effective(db, person, old)[1]
+        source = source_history.effective(db, person, old)[1]
         with patch.object(
-            workouts, "uuid4", side_effect=[UUID(old), *(UUID(e["id"]) for e in source)]
+            source_workouts, "uuid4", side_effect=[UUID(old), *(UUID(e["id"]) for e in source)]
         ):
-            draft, _ = workouts.start(db, person, routine, "UTC")
+            draft, _ = source_workouts.start(db, person, routine, "UTC")
         assert old == draft
-        first, last = workouts.entries(db, person, draft)
-        workouts.update(
+        first, last = source_workouts.entries(db, person, draft)
+        source_workouts.update(
             db,
             person,
             draft,
@@ -564,7 +566,7 @@ def test_overlapping_identifiers_and_partial_draft(tmp_path):
                 reps_1="0",
             ),
         )
-        workouts.update(
+        source_workouts.update(
             db,
             person,
             draft,
@@ -578,7 +580,7 @@ def test_overlapping_identifiers_and_partial_draft(tmp_path):
         )
     migrate_storage(root, 16)
     with database_session(root, write=True) as db:
-        [(manual, rows)] = history.all_completed(db, person)
+        [(manual, rows)] = source_history.all_completed(db, person)
         assert manual["id"] != draft and manual["occurred_at"] is None
         assert not {r["id"] for r in rows}.intersection(e["id"] for e in source)
         assert rows[0]["actual_weight_tenths_lb"] == 400
@@ -596,7 +598,7 @@ def test_overlapping_identifiers_and_partial_draft(tmp_path):
             and parent["revision"] == 2
             and parent["current_position"] == 1
         )
-        resumed = workouts.entries(db, person, draft)
+        resumed = source_workouts.entries(db, person, draft)
         assert [r["actual_weight_tenths_lb"] for r in resumed] == [250, 300]
         assert [s["actual_reps"] for r in resumed for s in r["sets"]] == [
             12,
@@ -606,10 +608,10 @@ def test_overlapping_identifiers_and_partial_draft(tmp_path):
         ]
         assert all(s["status"] == "incomplete" for r in resumed for s in r["sets"])
         values = values_for_rows(manual, rows, True, clock)
-        history.correct(
+        source_history.correct(
             db, person, manual["id"], dict(values, weight_0="42", confirm="yes")
         )
-        workouts.finish(
+        source_workouts.finish(
             db,
             person,
             draft,
@@ -624,11 +626,11 @@ def test_overlapping_identifiers_and_partial_draft(tmp_path):
             ),
         )
         assert (
-            history.effective(db, person, manual["id"])[1][0]["actual_weight_tenths_lb"]
+            source_history.effective(db, person, manual["id"])[1][0]["actual_weight_tenths_lb"]
             == 420
         )
         assert (
-            history.effective(db, person, draft)[1][0]["actual_weight_tenths_lb"] == 250
+            source_history.effective(db, person, draft)[1][0]["actual_weight_tenths_lb"] == 250
         )
     assert inspect_storage(root)["schema_version"] == 16
 
@@ -721,7 +723,7 @@ def test_assignment_and_revision_scale(tmp_path):
             ],
         )
         for identity in ids[:7]:
-            history.correct(
+            source_history.correct(
                 db,
                 person,
                 identity,
@@ -750,17 +752,20 @@ def test_assignment_and_revision_scale(tmp_path):
 @pytest.mark.parametrize("second,expected", [("75", 75), ("35", 35), (None, None)])
 def test_partial_duration_correction_preserves_the_other_set(tmp_path, second, expected):
     """Schema 15 suppressed the whole chart preference on a single set edit."""
-    from native_workflows import correction
+    from workout_tracker.historical_forms import values_for_rows
+    from workout_tracker.presentation import clock
 
     root = tmp_path / "one-set-edit"
     person, _, _, ids, _ = legacy(root)
     migrate_storage(root, 15)
     with database_session(root, write=True) as db:
-        values = correction(db, person, ids[0], seconds_1_1=second or "")
+        parent, rows = source_history.effective(db, person, ids[0])
+        values = values_for_rows(parent, rows, True, clock)
+        values.update(confirm="yes", seconds_1_1=second or "")
         if second is None:
             values.update(minutes_1_1="", status_1_1="skipped")
-        history.correct(db, person, ids[0], values)
-        plank = history.effective(db, person, ids[0])[1][1]
+        source_history.correct(db, person, ids[0], values)
+        plank = source_history.effective(db, person, ids[0])[1][1]
         assert not plank["prefer_legacy_duration"]
         assert plank["legacy_duration_seconds"] == 60
         assert plank["origins"][0]["actual_duration_seconds"] == "prescription"
@@ -770,11 +775,11 @@ def test_partial_duration_correction_preserves_the_other_set(tmp_path, second, e
     migrate_storage(root, 16)
     assert original.read_bytes() == before
     with database_session(root) as db:
-        entry = history.effective(db, person, ids[0])[1][1]
+        entry = source_history.effective(db, person, ids[0])[1][1]
         assert entry["target_duration_seconds"] == 45
         assert [s["actual_duration_seconds"] for s in entry["sets"]] == [60, expected]
         assert entry["sets"][1]["status"] == ("skipped" if second is None else "completed")
-        revision, = history.audit(db, person, ids[0])
+        revision, = source_history.audit(db, person, ids[0])
         for stage, durations in (("before", [60,60]), ("after", [60,expected])):
             sets = revision[stage]["entries"][1]["sets"]
             assert [s["actual_duration_seconds"] for s in sets] == durations

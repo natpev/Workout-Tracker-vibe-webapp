@@ -1,6 +1,7 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
 """Exercise the real request/maintenance boundaries using disposable storage only."""
 
+from archive_inputs import history as source_history
 import json
 import re
 import shutil
@@ -304,7 +305,7 @@ def test_legacy_correction_rechecks_its_own_chain(phase4_root):
         pytest.raises(storage.StorageError),
         storage.database_session(phase4_root, write=True) as db,
     ):
-        history.correct(
+        source_history.correct(
             db,
             person,
             workout,

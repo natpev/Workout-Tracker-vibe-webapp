@@ -5,6 +5,7 @@ Calls CLI -> migration -> SQLite backup/DDL/validation -> atomic selection.
 Fault injection proves that failed candidates never replace the original data.
 """
 
+from archive_inputs import workouts as source_workouts
 import hashlib
 import json
 import os
@@ -220,9 +221,9 @@ def test_schema4_migration_preserves_completed_and_active_workouts(phase3_root):
         person=c.create_person(db,'Migration fixture');routine=c.create_routine(db,person,'Source')
         c.add_entry(db,person,routine,dict(name='Weight',measurement_type='weight',target_sets='3',target_reps='12'))
         c.add_entry(db,person,routine,dict(name='Time',measurement_type='time',target_sets='3',minutes='0',seconds='45'))
-        identity,_=w.start(db,person,routine,'UTC');entry=w.entries(db,person,identity)[0]
-        w.finish(db,person,identity,dict(revision='0',entry_id=entry['id'],current_position='0',weight='0'))
-        draft,_=w.start(db,person,routine,'UTC')
+        identity,_=source_workouts.start(db,person,routine,'UTC');entry=source_workouts.entries(db,person,identity)[0]
+        source_workouts.finish(db,person,identity,dict(revision='0',entry_id=entry['id'],current_position='0',weight='0'))
+        draft,_=source_workouts.start(db,person,routine,'UTC')
         before={name:[tuple(row) for row in db.execute(f'SELECT * FROM {name} ORDER BY id')] for name in ('people','exercises','routines','routine_exercises','workout_sessions','workout_entries')}
     original=root/'data'/json.loads((root/'config'/'active.json').read_text())['database']
     content=original.read_bytes();modified=original.stat().st_mtime_ns

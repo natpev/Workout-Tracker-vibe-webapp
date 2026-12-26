@@ -11,8 +11,14 @@ from zoneinfo import ZoneInfo
 import json
 
 from . import catalog as c, workouts as w
-from .history import chronology, json_text, parse_date, schema4
+from .history import chronology, json_text, parse_date
 from .storage import StorageError
+
+
+def schema4(db):
+    """Require explicit schema 4 without automatically upgrading existing storage."""
+    if db.execute('PRAGMA user_version').fetchone()[0] < 4:
+        raise StorageError('History requires an explicit target-4 migration.')
 
 
 def live_entries(db, person_id, session_id):

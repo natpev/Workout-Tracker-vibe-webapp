@@ -4,6 +4,8 @@
 Only temporary host trees and loopback ports are used. Docker images are built
 before this suite. No server credentials, live mounts or real Garmin calls exist.
 """
+from archive_inputs import workouts as source_workouts
+from archive_inputs import history as source_history
 import json
 import os
 from pathlib import Path
@@ -285,9 +287,9 @@ def test_schema12_real_cli_upgrade_preserves_legacy_history_drafts_icons_and_aud
         routine=c.create_routine(db,x['a'],'Schema 12 measurements')
         c.add_entry(db,x['a'],routine,dict(name='Legacy actual reps',measurement_type='weight',target_sets='2',target_reps='12',weight_basis='total'))
         c.add_entry(db,x['a'],routine,dict(name='Legacy weighted hold',measurement_type='weight_duration',target_sets='3',seconds='45',weight_basis='per_side'))
-        form=h.prepare(db,x['a'],routine,dict(workout_date='2020-05-01',workout_time='09:00'),'UTC')
-        saved=h.complete_historical(db,x['a'],form,dict(weight_0='40',reps_0_0='12',reps_0_1='9',weight_1='20',seconds_1='90'))
-        h.correct(db,x['a'],saved,dict(weight_0='42.5',reps_0_0='11',reps_0_1='8',weight_1='25',seconds_1='95',workout_date='2020-05-01',workout_time='09:00',confirm='yes',correction_revision='0'))
+        form=source_history.prepare(db,x['a'],routine,dict(workout_date='2020-05-01',workout_time='09:00'),'UTC')
+        saved=source_history.complete_historical(db,x['a'],form,dict(weight_0='40',reps_0_0='12',reps_0_1='9',weight_1='20',seconds_1='90'))
+        source_history.correct(db,x['a'],saved,dict(weight_0='42.5',reps_0_0='11',reps_0_1='8',weight_1='25',seconds_1='95',workout_date='2020-05-01',workout_time='09:00',confirm='yes',correction_revision='0'))
     preferences.set_color(root, x["a"], "purple")
     source = (
         root
@@ -296,10 +298,10 @@ def test_schema12_real_cli_upgrade_preserves_legacy_history_drafts_icons_and_aud
     )
     original = source.read_bytes()
     with database_session(root) as db:
-        before = h.all_completed(db, x["a"])
+        before = source_history.all_completed(db, x["a"])
         total = source_lifting_total(before)
         draft = w.active(db, x["a"])
-        draft_rows = w.entries(db, x["a"], draft["id"])
+        draft_rows = source_workouts.entries(db, x["a"], draft["id"])
         audit = [
             tuple(r)
             for r in db.execute("SELECT * FROM workout_corrections ORDER BY id")
@@ -328,7 +330,7 @@ def test_schema12_real_cli_upgrade_preserves_legacy_history_drafts_icons_and_aud
         and inspect_storage(root)["schema_version"] == 14
     )
     with database_session(root) as db:
-        after = h.all_completed(db, x["a"])
+        after = source_history.all_completed(db, x["a"])
         assert [
             (p, [{k: v for k, v in row.items() if k != "capabilities"} for row in rows])
             for p, rows in after
@@ -340,13 +342,13 @@ def test_schema12_real_cli_upgrade_preserves_legacy_history_drafts_icons_and_aud
         ] == audit
         assert [
             {k: v for k, v in row.items() if k != "capabilities"}
-            for row in w.entries(db, x["a"], draft["id"])
+            for row in source_workouts.entries(db, x["a"], draft["id"])
         ] == draft_rows
         assert db.execute("SELECT count(*) FROM exercise_icons").fetchone()[0] == 1
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
     assert preferences.colors(root)[x["a"]] == "purple"
     migrate_storage(root, 16)
     with database_session(root) as db:
-        converted = h.all_completed(db, x["a"])
+        converted = source_history.all_completed(db, x["a"])
         assert sum(stats.workout_total(rows) for _, rows in converted) == total
     assert source.read_bytes() == original

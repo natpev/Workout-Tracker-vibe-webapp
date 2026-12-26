@@ -1,5 +1,6 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
 """PDF/CSV/download checks use real generated files and disposable effective history."""
+from archive_inputs import history as source_history
 from io import BytesIO
 from unittest.mock import patch
 import csv
@@ -40,7 +41,7 @@ def seed(root):
                     weight_basis="total",
                 ),
             )
-        form = h.prepare(
+        form = source_history.prepare(
             db,
             person,
             routine,
@@ -58,7 +59,7 @@ def seed(root):
                 values[f"reps_{index}_0"] = "10"
             if caps & 4:
                 values[f"seconds_{index}_0"] = "45"
-        identity = h.complete_historical(db, person, form, values)
+        identity = source_history.complete_historical(db, person, form, values)
     return person, routine, identity
 
 
@@ -68,7 +69,7 @@ def test_pdf_csv_actual_sets_statistics_and_formula_safety(unified_root):
     with database_session(unified_root) as db:
         report = reports.build(
             dict(c.person(db, person)),
-            h.all_completed(db, person),
+            source_history.all_completed(db, person),
             "2020-01-01",
             "2020-01-31",
             "UTC",

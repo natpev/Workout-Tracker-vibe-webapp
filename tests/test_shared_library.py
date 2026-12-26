@@ -4,6 +4,8 @@
 Tests use only temporary roots. Exact old table cells, NULLs, audit chains and
 original file bytes are checked around explicit candidate migration.
 """
+from archive_inputs import workouts as source_workouts
+from archive_inputs import history as source_history
 import json
 import sqlite3
 from unittest.mock import patch
@@ -58,13 +60,13 @@ def test_populated_schema4_migration_preserves_every_value_and_draft(phase4_root
         a,b,r,item=seed(db)
         copied=c.copy_routine(db,a,r,b,'Old copy')
         identity,_=manual(db,a,r,'2020-01-01',weight_0='0')
-        h.correct(db,a,identity,correction_payload(db,a,identity,weight_0='40.99',increase_0='1'))
+        source_history.correct(db,a,identity,correction_payload(db,a,identity,weight_0='40.99',increase_0='1'))
         manual(db,b,copied,'2020-01-02',weight_0='20',minutes_1='0',seconds_1='45')
         manual(db,a,r,'2020-01-03',confirm_all_skipped='yes')
-        native,_=w.start(db,b,copied,'UTC')
-        e=w.entries(db,b,native)[0]
-        w.finish(db,b,native,dict(revision='0',entry_id=e['id'],current_position='0',weight='0'))
-        draft,_=w.start(db,a,r,'UTC')
+        native,_=source_workouts.start(db,b,copied,'UTC')
+        e=source_workouts.entries(db,b,native)[0]
+        source_workouts.finish(db,b,native,dict(revision='0',entry_id=e['id'],current_position='0',weight='0'))
+        draft,_=source_workouts.start(db,a,r,'UTC')
         extra=c.create_definition(db,b,'Archived');c.update_definition(db,b,extra,None,'archive')
         before=cells(db)
         triggers=dict(db.execute("SELECT name,sql FROM sqlite_schema WHERE type='trigger'"))
@@ -79,8 +81,8 @@ def test_populated_schema4_migration_preserves_every_value_and_draft(phase4_root
         for table,values in before.items():
             assert (after[table][:-1] if table=='schema_migrations' else after[table])==values
         assert dict(db.execute("SELECT name,sql FROM sqlite_schema WHERE type='trigger'"))==triggers
-        assert w.active(db,a)['id']==draft and w.entries(db,a,draft)[0]['actual_weight_tenths_lb'] is None
-        assert h.effective(db,a,identity)[1][0]['actual_weight_tenths_lb']==409
+        assert w.active(db,a)['id']==draft and source_workouts.entries(db,a,draft)[0]['actual_weight_tenths_lb'] is None
+        assert source_history.effective(db,a,identity)[1][0]['actual_weight_tenths_lb']==409
         benches=[row for row in c.definitions(db,a) if row['name']=='Bench']
         assert len(benches)==2 and benches[0]['id']!=benches[1]['id']
         assert {row['id'] for row in c.definitions(db,a)}=={row['id'] for row in c.definitions(db,b)}
@@ -210,9 +212,9 @@ def test_typed_ordered_copy_cross_owner_backup_and_atomic_failure(library_root):
         assert [tuple(row[k] for k in fields) for row in before]==[tuple(row[k] for k in fields) for row in after]
         assert len({row['id'] for row in before+after})==4
         manual(db,b,copied,'2020-01-01',weight_0='0',minutes_1='1',seconds_1='5')
-        draft,_=w.start(db,b,copied,'UTC')
-        entry=w.entries(db,b,draft)[0]
-        w.update(db,b,draft,dict(revision='0',entry_id=entry['id'],current_position='0',weight='42.56'))
+        draft,_=source_workouts.start(db,b,copied,'UTC')
+        entry=source_workouts.entries(db,b,draft)[0]
+        source_workouts.update(db,b,draft,dict(revision='0',entry_id=entry['id'],current_position='0',weight='42.56'))
         counts={table:db.execute(f'SELECT count(*) FROM {table}').fetchone()[0] for table in ('routines','routine_exercises','exercises','workout_sessions','historical_entries')}
     original_add=c.add_entry;calls=0
     def fail_second(*args,**kwargs):
@@ -233,7 +235,7 @@ def test_typed_ordered_copy_cross_owner_backup_and_atomic_failure(library_root):
     assert m.restore(root,backup['id'],uuid4().hex,True)['status']=='succeeded'
     with database_session(root,write=True) as db:
         assert w.active(db,b)['id']==draft
-        assert w.entries(db,b,draft)[0]['actual_weight_tenths_lb']==425
+        assert source_workouts.entries(db,b,draft)[0]['actual_weight_tenths_lb']==425
         # Archiving cannot break another person's active routine, even when
         # that person is archived. Only retiring all referencing routines allows it.
         c.update_person(db,b,None,'archive')
@@ -241,7 +243,7 @@ def test_typed_ordered_copy_cross_owner_backup_and_atomic_failure(library_root):
         with pytest.raises(c.ValidationError): c.update_definition(db,a,before[0]['exercise_id'],None,'archive')
         db.execute('UPDATE routines SET archived=1 WHERE id=?',(copied,))
         c.update_definition(db,a,before[0]['exercise_id'],None,'archive')
-        assert len(h.all_completed(db,b))==1
+        assert len(source_history.all_completed(db,b))==1
         with pytest.raises(c.ValidationError): c.create_definition(db,a,'bench')
 
 

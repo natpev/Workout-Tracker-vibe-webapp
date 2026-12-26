@@ -4,6 +4,8 @@
 Only temporary databases/files are used. Archived conversion fixtures come from
 Phase 14; every migration preserves originals and effective historical values.
 """
+from archive_inputs import workouts as source_workouts
+from archive_inputs import history as source_history
 import io
 import json
 import sqlite3
@@ -50,16 +52,16 @@ def config(kind='weight',basis='total',**changes):
 
 
 def draft(db,x,**changes):
-    identity,_=w.start(db,x['a'],x['r'],'UTC');row=w.entries(db,x['a'],identity)[0]
+    identity,_=source_workouts.start(db,x['a'],x['r'],'UTC');row=source_workouts.entries(db,x['a'],identity)[0]
     parent=w.session(db,x['a'],identity)
     values=dict(revision=str(parent['revision']),entry_id=row['id'],current_position='0',weight='40',reps_0='',reps_1='',reps_2='')
     values.update(changes);return identity,row,values
 
 
 def record(db,x,day='2020-01-01',**values):
-    form=h.prepare(db,x['a'],x['r'],dict(workout_date=day,workout_time=''),'UTC')
+    form=source_history.prepare(db,x['a'],x['r'],dict(workout_date=day,workout_time=''),'UTC')
     raw=dict(weight_0='40',reps_0_0='12',reps_0_1='10',reps_0_2='0');raw.update(values)
-    return h.complete_historical(db,x['a'],form,raw)
+    return source_history.complete_historical(db,x['a'],form,raw)
 
 
 def test_baseline_upgrade_preserves_every_cell_audit_draft_and_total(basis_data):
@@ -67,7 +69,7 @@ def test_baseline_upgrade_preserves_every_cell_audit_draft_and_total(basis_data)
     with database_session(root) as db:
         before={name:[tuple(row) for row in db.execute(f'SELECT * FROM {name} ORDER BY 1')] for name, in db.execute("SELECT name FROM sqlite_schema WHERE type='table' AND substr(name,1,7)!='sqlite_'")}
         columns={name:','.join('"'+r[1]+'"' for r in db.execute(f'PRAGMA table_info({name})')) for name in before}
-        totals={person:source_lifting_total(h.all_completed(db,person)) for person in (x['a'],x['other'])}
+        totals={person:source_lifting_total(source_history.all_completed(db,person)) for person in (x['a'],x['other'])}
     original=root/'data'/json.loads((root/'config/active.json').read_text())['database'];data=original.read_bytes()
     migrate_storage(root,11)
     assert original.read_bytes()==data
@@ -76,16 +78,16 @@ def test_baseline_upgrade_preserves_every_cell_audit_draft_and_total(basis_data)
             current=[tuple(row) for row in db.execute(f'SELECT {columns[name]} FROM {name} ORDER BY 1')]
             if name=='schema_migrations':current=[row for row in current if row[0]<=10]
             assert current==old,name
-        assert {person:source_lifting_total(h.all_completed(db,person)) for person in totals}==totals
+        assert {person:source_lifting_total(source_history.all_completed(db,person)) for person in totals}==totals
         active=w.active(db,x['a']);assert active
-        assert w.entries(db,x['a'],active['id'])[0]['actual_weight_tenths_lb']==410
-        assert h.effective(db,x['a'],x['first'])[1][0]['actual_weight_tenths_lb']==250
+        assert source_workouts.entries(db,x['a'],active['id'])[0]['actual_weight_tenths_lb']==410
+        assert source_history.effective(db,x['a'],x['first'])[1][0]['actual_weight_tenths_lb']==250
 
 
     migrate_storage(root, 16)
     with database_session(root) as db:
         for person, expected in totals.items():
-            assert sum(workout_total(rows) for _, rows in h.all_completed(db,person)) == expected
+            assert sum(workout_total(rows) for _, rows in source_history.all_completed(db,person)) == expected
 
 
 @pytest.mark.parametrize('stage',['upgrade','preservation','logical','activation','post_activation'])
@@ -124,17 +126,17 @@ def test_confirmed_measurement_type_changes_preserve_history_and_person_scopes(u
             None if start == 'time' else 40, [45,45,45])
         historical = past(db, x['a'], x['r'], '2020-01-01', first, (None, [None]*3))
         identity,_,_=draft(db,x)
-        snapshot=[dict(row) for row in w.entries(db,x['a'],identity)]
-        old=h.original(db,x['a'],historical);old_total=workout_total(h.effective(db,x['a'],historical)[1])
+        snapshot=[dict(row) for row in source_workouts.entries(db,x['a'],identity)]
+        old=source_history.original(db,x['a'],historical);old_total=workout_total(source_history.effective(db,x['a'],historical)[1])
         foreign=[tuple(row) for row in db.execute('SELECT * FROM routine_exercises WHERE person_id=?',(x['b'],))]
         values=config(end)
         with pytest.raises(c.ValidationError,match='Confirm'):save(db,x['a'],x['e'],values,update_routines)
         save(db,x['a'],x['e'],values,update_routines,confirmed_type_change=True)
         assert c.exercise_defaults(db,x['a'],x['e'])['capabilities']==config(end)['capabilities']
         assert rules.assigned(db,x['e'])=='total'
-        assert [dict(row) for row in w.entries(db,x['a'],identity)]==snapshot
-        assert h.original(db,x['a'],historical)==old
-        assert workout_total(h.effective(db,x['a'],historical)[1])==old_total
+        assert [dict(row) for row in source_workouts.entries(db,x['a'],identity)]==snapshot
+        assert source_history.original(db,x['a'],historical)==old
+        assert workout_total(source_history.effective(db,x['a'],historical)[1])==old_total
         assert [tuple(row) for row in db.execute('SELECT * FROM routine_exercises WHERE person_id=?',(x['b'],))]==foreign
         current=db.execute('SELECT capabilities FROM routine_exercises WHERE routine_id=? AND exercise_id=?',(x['r'],x['e'])).fetchone()[0]
         assert current==config(end if update_routines else start)['capabilities']
@@ -171,36 +173,36 @@ def test_blank_partial_drafts_persist_and_navigation_requires_complete(ui_data,v
         identity,row,raw=draft(db,x)
         assert row['actual_reps']==[None,None,None]
         raw.update({f'reps_{i}':'' if value is None else str(value) for i,value in enumerate(values)})
-        w.update(db,x['a'],identity,raw)
-        assert w.entries(db,x['a'],identity)[0]['actual_reps']==values
+        source_workouts.update(db,x['a'],identity,raw)
+        assert source_workouts.entries(db,x['a'],identity)[0]['actual_reps']==values
     with database_session(x['root'],write=True) as db:
         parent=w.session(db,x['a'],identity);raw.update(revision=str(parent['revision']),navigation_action='next',current_position='1')
         if None in values:
-            with pytest.raises(w.MeasurementError,match='Set'):w.update(db,x['a'],identity,raw)
-        else:w.update(db,x['a'],identity,raw)
-    with database_session(x['root']) as db:assert w.entries(db,x['a'],identity)[0]['actual_reps']==values
+            with pytest.raises(w.MeasurementError,match='Set'):source_workouts.update(db,x['a'],identity,raw)
+        else:source_workouts.update(db,x['a'],identity,raw)
+    with database_session(x['root']) as db:assert source_workouts.entries(db,x['a'],identity)[0]['actual_reps']==values
 
 
 def test_skipping_requires_no_reps_and_new_totals_never_use_targets(ui_data):
     x=ui_data
     with database_session(x['root'],write=True) as db:
         identity,row,raw=draft(db,x,weight='',confirm_all_skipped='yes')
-        w.finish(db,x['a'],identity,raw)
-        effective=h.effective(db,x['a'],identity)[1][0]
+        source_workouts.finish(db,x['a'],identity,raw)
+        effective=source_history.effective(db,x['a'],identity)[1][0]
         assert effective['actual_reps'] is None and effective['actual_weight_tenths_lb'] is None
         raw=dict(workout_date=w.session(db,x['a'],identity)['workout_date'],workout_time='',correction_revision='0',confirm='yes',weight_0='40')
-        with pytest.raises(c.ValidationError,match='incomplete'):h.correct(db,x['a'],identity,raw)
+        with pytest.raises(c.ValidationError,match='incomplete'):source_history.correct(db,x['a'],identity,raw)
 
 
 @pytest.mark.parametrize('bad',['-1','1.5','x','10001'])
 def test_bad_reps_do_not_overwrite_partial_draft(ui_data,bad):
     x=ui_data
     with database_session(x['root'],write=True) as db:
-        identity,row,raw=draft(db,x,reps_0='12');w.update(db,x['a'],identity,raw)
+        identity,row,raw=draft(db,x,reps_0='12');source_workouts.update(db,x['a'],identity,raw)
     with pytest.raises(c.ValidationError):
         with database_session(x['root'],write=True) as db:
-            raw.update(revision='1',reps_1=bad);w.update(db,x['a'],identity,raw)
-    with database_session(x['root']) as db:assert w.entries(db,x['a'],identity)[0]['actual_reps']==[12,None,None]
+            raw.update(revision='1',reps_1=bad);source_workouts.update(db,x['a'],identity,raw)
+    with database_session(x['root']) as db:assert source_workouts.entries(db,x['a'],identity)[0]['actual_reps']==[12,None,None]
 
 
 @pytest.mark.parametrize('fragment',[
@@ -287,7 +289,7 @@ def test_progress_sorting_all_time_zero_skips_and_people(ui_data):
         record(db,x,weight_0='0')
     migrate_storage(x['root'],16)
     with database_session(x['root']) as db:
-        completed=h.all_completed(db,x['a']);rows,names,recorded=ordering(db,x['a'],completed)
+        completed=source_history.all_completed(db,x['a']);rows,names,recorded=ordering(db,x['a'],completed)
         assert list(names)[0]==x['e'] and x['e'] in recorded and x['ids']['beta'] not in recorded
         assert [row['name'] for row in rows][1:]==['Alpha','beta','Duration','zebra']
         _,other,_=ordering(db,x['b']);assert list(other.values())==['Alpha','beta','Duration','Plank','zebra']
@@ -322,7 +324,7 @@ def test_signed_type_confirmation_http_and_scope(ui_data,scope):
 def test_sql_partial_repetitions_cannot_complete(ui_data):
     x=ui_data
     with database_session(x['root'],write=True) as db:
-        identity,row,values=draft(db,x,reps_0='0');w.update(db,x['a'],identity,values)
+        identity,row,values=draft(db,x,reps_0='0');source_workouts.update(db,x['a'],identity,values)
         with pytest.raises(sqlite3.IntegrityError):db.execute("UPDATE workout_sessions SET status='completed' WHERE id=?",(identity,))
         assert w.session(db,x['a'],identity)['status']=='draft'
 
@@ -350,7 +352,7 @@ def test_routine_only_type_correction_service_preserves_global_and_draft(ui_data
         c.update_entry(db,x['a'],x['r'],entry,config('time'),confirmed_type_change=True)
         assert c.exercise_defaults(db,x['a'],x['e'])['capabilities']==3
         assert c.entry(db,x['a'],x['r'],entry)['capabilities']==4
-        assert w.entries(db,x['a'],identity)[0]['capabilities']==3
+        assert source_workouts.entries(db,x['a'],identity)[0]['capabilities']==3
         c.update_entry(db,x['a'],x['r'],entry,config(),confirmed_type_change=True)
         with pytest.raises(c.ValidationError):c.update_entry(db,x['a'],x['r'],entry,config(basis='per_side'))
 
@@ -377,19 +379,19 @@ def test_old_conversion_audit_then_schema11_repetition_correction(basis_data):
     from test_history import correction_payload
     x=basis_data;migrate_storage(x['root'],11)
     with database_session(x['root'],write=True) as db:
-        parent,rows=h.effective(db,x['a'],x['first']);original=h.original(db,x['a'],x['first'])
+        parent,rows=source_history.effective(db,x['a'],x['first']);original=source_history.original(db,x['a'],x['first'])
         prior=[tuple(row) for row in db.execute('SELECT * FROM workout_corrections WHERE workout_id=? ORDER BY revision',(x['first'],))]
         values=correction_payload(db,x['a'],x['first'])
         actual=[max(0,12-index) for index in range(rows[0]['target_sets'])]
         values.update({f'reps_0_{i}':str(rep) for i,rep in enumerate(actual)})
-        h.correct(db,x['a'],x['first'],values)
-        effective=h.effective(db,x['a'],x['first'])[1]
+        source_history.correct(db,x['a'],x['first'],values)
+        effective=source_history.effective(db,x['a'],x['first'])[1]
         assert effective[0]['actual_weight_tenths_lb']==250 and effective[0]['actual_reps']==actual
-        assert h.original(db,x['a'],x['first'])==original
+        assert source_history.original(db,x['a'],x['first'])==original
         assert [tuple(row) for row in db.execute('SELECT * FROM workout_corrections WHERE workout_id=? ORDER BY revision',(x['first'],))][:-1]==prior
     migrate_storage(x['root'],16)
     with database_session(x['root']) as db:
-        assert workout_total(h.effective(db,x['a'],x['first'])[1])==250*sum(actual)*2/10
+        assert workout_total(source_history.effective(db,x['a'],x['first'])[1])==250*sum(actual)*2/10
 
 
 def test_failed_personal_apply_rolls_back_global_type_and_all_settings(ui_data):

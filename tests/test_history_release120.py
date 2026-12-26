@@ -1,6 +1,7 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
 """Actual legacy reps across readers and targeted, owner-bound history reads."""
 
+from archive_inputs import history as source_history
 import csv
 from html import unescape
 import re
@@ -48,20 +49,20 @@ def test_migrated_repetitions_and_corrections_agree_in_all_readers(tmp_path, ver
         )
         exercise = c.entry(db, owner, routine, item)["exercise_id"]
         dates = dict(workout_date="2020-01-02", workout_time="09:30")
-        form = h.prepare(db, owner, routine, dates, "UTC")
+        form = source_history.prepare(db, owner, routine, dates, "UTC")
         raw = dict(weight_0="40", reps_0_0="12", reps_0_1="10", reps_0_2="0")
-        identity = h.complete_historical(db, owner, form, raw)
-        assert h.original(db, owner, identity)[1][0]["actual_reps"] == [12, 10, 0]
+        identity = source_history.complete_historical(db, owner, form, raw)
+        assert source_history.original(db, owner, identity)[1][0]["actual_reps"] == [12, 10, 0]
     migrate_storage(root, 14)
     with database_session(root, write=True) as db:
 
         def repetitions():
-            row = h.effective(db, owner, identity)[1][0]
+            row = source_history.effective(db, owner, identity)[1][0]
             assert row["weight_basis"] == "per_side"
             return row["actual_reps"]
 
         assert repetitions() == [12, 10, 0]
-        h.correct(
+        source_history.correct(
             db,
             owner,
             identity,
@@ -75,19 +76,19 @@ def test_migrated_repetitions_and_corrections_agree_in_all_readers(tmp_path, ver
             ),
         )
         assert repetitions() == [12, 12, 0]
-        assert h.original(db, owner, identity)[1][0]["actual_reps"] == [12, 10, 0]
-        assert h.effective(db,owner,identity)[1][0]["actual_reps"]==[12,12,0]
+        assert source_history.original(db, owner, identity)[1][0]["actual_reps"] == [12, 10, 0]
+        assert source_history.effective(db,owner,identity)[1][0]["actual_reps"]==[12,12,0]
     migrate_storage(root,16)
     with database_session(root) as db:
         charts = h.chart_series(db, owner, {"exercise": exercise})
         assert not any(chart["kind"] == "reps" for chart in charts)
         assert charts[0]["highest"]["raw"] == 450
-        before=h.original(db,owner,identity)[1][0]
+        before=source_history.original(db,owner,identity)[1][0]
         assert [v["actual_reps"] for v in before["sets"]]==[12,10,0]
         assert "12; 12; 0" in wide_csv(db, owner, {}, [exercise])
         report = reports.build(
             dict(c.person(db, owner)),
-            h.all_completed(db, owner),
+            source_history.all_completed(db, owner),
             "2020-01-01",
             "2020-01-31",
             "UTC",

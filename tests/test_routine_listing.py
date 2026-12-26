@@ -4,6 +4,7 @@
 Only synthetic data is written through existing services. Read-only listing and
 HTTP GET tests compare complete SQL dumps, keeping positions/audits unchanged.
 """
+from archive_inputs import workouts as source_workouts
 from datetime import datetime, timezone
 import json
 import re
@@ -175,9 +176,9 @@ def test_retained_schema3_counts_live_completion_after_upgrade(phase3_root):
         person = c.create_person(db, 'Person')
         a, z = [c.create_routine(db, person, name) for name in ("A","Z")]
         c.add_entry(db,person,z,dict(name="Fixture exercise",measurement_type="time",target_sets="3",seconds="45"))
-        identity, _ = w.start(db, person, z, 'UTC')
-        row = w.entries(db, person, identity)[0]
-        w.finish(db, person, identity, dict(revision='0', entry_id=row['id'], current_position='0', seconds='45'))
+        identity, _ = source_workouts.start(db, person, z, 'UTC')
+        row = source_workouts.entries(db, person, identity)[0]
+        source_workouts.finish(db, person, identity, dict(revision='0', entry_id=row['id'], current_position='0', seconds='45'))
     # Schema 7 introduced an independent weight preset even for timers.
     # Explicitly configure the synthetic timer before upgrading further.
     migrate_storage(phase3_root, 7)

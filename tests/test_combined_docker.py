@@ -4,6 +4,8 @@
 No published port/network or real database is used. HTTP inside the container
 verifies paired draft autosaves and corrected history/chart/CSV after replacement.
 """
+from archive_inputs import workouts as source_workouts
+from archive_inputs import history as source_history
 import os
 import time
 import pytest
@@ -24,8 +26,8 @@ def test_combined_draft_and_corrected_history_survive_replacement(phase11_root):
     with database_session(root,write=True) as db:
         a,b,r,e,item=seed(db)
         saved,_=manual(db,a,r,'2020-01-01',weight_0='20',seconds_0='360')
-        h.correct(db,a,saved,correction_payload(db,a,saved,weight_0='25.99',minutes_0='4',seconds_0='45'))
-        session,_=w.start(db,a,r,'UTC')
+        source_history.correct(db,a,saved,correction_payload(db,a,saved,weight_0='25.99',minutes_0='4',seconds_0='45'))
+        session,_=source_workouts.start(db,a,r,'UTC')
     originals={p:p.read_bytes() for p in (root/'data').glob('schema-[1-7]-*.sqlite3')}
     migrate_storage(root, 16)
     for iteration in range(2):

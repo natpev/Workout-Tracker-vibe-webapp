@@ -15,13 +15,13 @@ def test_schema10_candidate_icons_and_restore_inside_real_image(basis_data):
     script=f'''
 from uuid import uuid4
 from workout_tracker.storage import database_session,inspect_storage
-from workout_tracker import exercise_icons as icons,history as h,workouts as w
+from workout_tracker import exercise_icons as icons,archive_history as h,workouts as w
 from workout_tracker.maintenance import backup,restore
 root='/var/lib/workout-tracker'
 assert inspect_storage(root)['schema_version']==11
 with database_session(root,write=True) as db:
  assert h.effective(db,{x['a']!r},{x['first']!r})[1][0]['actual_weight_tenths_lb']==250
- assert w.entries(db,{x['a']!r},w.active(db,{x['a']!r})['id'])[0]['actual_weight_tenths_lb']==410
+ assert h.live_entries(db,{x['a']!r},w.active(db,{x['a']!r})['id'])[0]['actual_weight_tenths_lb']==410
  icons.update(db,{x['e']!r},'start','<svg xmlns="http://www.w3.org/2000/svg"><circle cx="128" cy="128" r="90" fill="var(--accent)"/></svg>')
 result=backup(root,uuid4().hex)
 assert result['status']=='verified'

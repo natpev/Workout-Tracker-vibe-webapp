@@ -6,6 +6,7 @@ containers. No host ports or network are enabled; HTTP checks run inside them.
 Set WORKOUT_CONTAINER_TESTS=1 after building workout-tracker:phase8-review.
 """
 
+from archive_inputs import history as source_history
 import hashlib
 import json
 import os
@@ -224,8 +225,8 @@ def test_history_correction_survives_container_replacement(phase4_root):
         person=c.create_person(db,'History container fixture');routine=c.create_routine(db,person,'Past workout')
         item=c.add_entry(db,person,routine,dict(name='Bench',measurement_type='weight',weight_basis='total',target_sets='3',target_reps='12'))
         exercise=c.entry(db,person,routine,item)['exercise_id']
-        form=h.prepare(db,person,routine,dict(workout_date='2020-01-01',workout_time=''),'UTC')
-        identity=h.complete_historical(db,person,form,{'weight_0':'40.99'})
+        form=source_history.prepare(db,person,routine,dict(workout_date='2020-01-01',workout_time=''),'UTC')
+        identity=source_history.complete_historical(db,person,form,{'weight_0':'40.99'})
     migrate_storage(phase4_root,16)
     originals={path:path.read_bytes() for path in (phase4_root/'data').glob('schema-[123]-*.sqlite3')}
     for iteration in range(2):
@@ -264,7 +265,7 @@ assert b'42.5 lb' in page and b'Correction 1' in page
         finally: docker('rm','-f',container)
     with database_session(phase4_root) as db:
         assert db.execute('SELECT count(*) FROM workout_corrections').fetchone()[0]==1
-        assert h.original(db,person,identity)[1][0]['actual_weight_tenths_lb']==409
+        assert source_history.original(db,person,identity)[1][0]['actual_weight_tenths_lb']==409
         assert db.execute('SELECT actual_weight_tenths_lb FROM workout_entries').fetchone()[0]==425
 
 

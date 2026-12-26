@@ -4,6 +4,8 @@
 Failures injected at copying/validation/publication must preserve exact original
 bytes and manifests. Large histories include NULL, explicit zero and audit rows.
 """
+from archive_inputs import workouts as source_workouts
+from archive_inputs import history as source_history
 import json
 import os
 import sqlite3
@@ -34,9 +36,9 @@ def populated(root,count=2):
         c.add_entry(db,person,routine,dict(name='Zero',measurement_type='weight',target_sets='3',target_reps='12'))
         c.add_entry(db,person,routine,dict(name='Skipped',measurement_type='time',target_sets='2',minutes='0',seconds='45'))
         for _ in range(count):
-            form=h.prepare(db,person,routine,dict(workout_date='2020-01-01',workout_time=''),'UTC')
-            workout=h.complete_historical(db,person,form,{'weight_0':'0'})
-        h.correct(db,person,workout,dict(confirm='yes',correction_revision='0',workout_date='2020-01-02',workout_time='',weight_0='40.99'))
+            form=source_history.prepare(db,person,routine,dict(workout_date='2020-01-01',workout_time=''),'UTC')
+            workout=source_history.complete_historical(db,person,form,{'weight_0':'0'})
+        source_history.correct(db,person,workout,dict(confirm='yes',correction_revision='0',workout_date='2020-01-02',workout_time='',weight_0='40.99'))
     return person,routine,workout
 
 
@@ -51,7 +53,7 @@ def test_backup_exact_large_history_uniqueness_and_idempotence(phase4_root):
         assert db.execute('SELECT count(*) FROM historical_workouts').fetchone()[0]==1000
         assert db.execute('SELECT count(*) FROM historical_entries WHERE actual_weight_tenths_lb=0').fetchone()[0]==1000
         assert db.execute('SELECT count(*) FROM historical_entries WHERE actual_duration_seconds IS NULL').fetchone()[0]==2000
-        assert h.effective(db,person,workout)[1][0]['actual_weight_tenths_lb']==409
+        assert source_history.effective(db,person,workout)[1][0]['actual_weight_tenths_lb']==409
     assert original.read_bytes()==before and original.stat().st_mtime_ns==mtime
 
 
@@ -78,7 +80,7 @@ def test_restore_preserves_both_sources_and_exact_audits(phase4_root):
     """Restoring selects a new file, restoring every value/audit and retaining newer records."""
     root=phase4_root;person,routine,workout=populated(root);good=m.backup(root,token());backup_path=m.backup_path(root,good);backup_bytes=backup_path.read_bytes()
     with database_session(root,write=True) as db:
-        c.create_person(db,'After backup');draft,_=w.start(db,person,routine,'UTC')
+        c.create_person(db,'After backup');draft,_=source_workouts.start(db,person,routine,'UTC')
     original=selected(root);before=original.read_bytes();selection=(root/'config'/'active.json').read_bytes();restore_token=token()
     with pytest.raises(StorageError): m.restore(root,good['id'],restore_token)
     result=m.restore(root,good['id'],restore_token,True)
@@ -88,7 +90,7 @@ def test_restore_preserves_both_sources_and_exact_audits(phase4_root):
     assert m.restore(root,good['id'],restore_token,True)==result
     with database_session(root) as db:
         assert db.execute('SELECT count(*) FROM people').fetchone()[0]==1
-        assert h.effective(db,person,workout)[1][0]['actual_weight_tenths_lb']==409
+        assert source_history.effective(db,person,workout)[1][0]['actual_weight_tenths_lb']==409
         assert db.execute('SELECT count(*) FROM workout_corrections').fetchone()[0]==1
     with m.connect(original) as db: assert w.session(db,person,draft)['status']=='draft'
 
@@ -187,7 +189,7 @@ def test_delete_confirmation_path_safety_and_retained_metadata(phase4_root):
 def test_workout_save_waits_for_restore_then_targets_current_selection(phase4_root,monkeypatch):
     """A real competing writer cannot observe an incomplete restore candidate."""
     root=phase4_root;person,routine,_=populated(root)
-    with database_session(root,write=True) as db: draft,_=w.start(db,person,routine,'UTC')
+    with database_session(root,write=True) as db: draft,_=source_workouts.start(db,person,routine,'UTC')
     good=m.backup(root,token());entered=Event();release=Event();real=m.copy_database
     def paused(source,target):
         """Pause while restore owns root lock, allowing a writer to queue behind it."""
@@ -196,12 +198,12 @@ def test_workout_save_waits_for_restore_then_targets_current_selection(phase4_ro
     def save():
         """Write after selecting storage inside the exclusive lock."""
         with database_session(root,write=True) as db:
-            entry=w.entries(db,person,draft)[0];w.update(db,person,draft,dict(entry_id=entry['id'],revision='0',current_position='0',weight='42'))
+            entry=source_workouts.entries(db,person,draft)[0];source_workouts.update(db,person,draft,dict(entry_id=entry['id'],revision='0',current_position='0',weight='42'))
     with ThreadPoolExecutor(2) as pool:
         restoring=pool.submit(m.restore,root,good['id'],token(),True);assert entered.wait(5)
         saving=pool.submit(save);assert not saving.done();release.set()
         assert restoring.result()['status']=='succeeded';saving.result()
-    with database_session(root) as db: assert w.entries(db,person,draft)[0]['actual_weight_tenths_lb']==420
+    with database_session(root) as db: assert source_workouts.entries(db,person,draft)[0]['actual_weight_tenths_lb']==420
 
 
 def test_explicit_restore_can_recover_damaged_active_but_preserves_its_bytes(phase4_root):
@@ -288,7 +290,7 @@ def test_valid_historical_preparation_after_routine_removal_has_gapped_positions
     root=phase4_root;person,routine,_=populated(root)
     with database_session(root,write=True) as db:
         db.execute('DELETE FROM routine_exercises WHERE routine_id=? AND position=0',(routine,))
-        form=h.prepare(db,person,routine,dict(workout_date='2020-02-01',workout_time=''),'UTC')
-        assert h.prepared(db,person,form)[1][0]['position']==1
-        h.complete_historical(db,person,form,dict(minutes_0='0',seconds_0='45'))
+        form=source_history.prepare(db,person,routine,dict(workout_date='2020-02-01',workout_time=''),'UTC')
+        assert source_history.prepared(db,person,form)[1][0]['position']==1
+        source_history.complete_historical(db,person,form,dict(minutes_0='0',seconds_0='45'))
     assert m.backup(root,token())['status']=='verified'

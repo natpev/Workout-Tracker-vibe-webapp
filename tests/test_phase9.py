@@ -4,6 +4,8 @@
 Every database is disposable. Old-cell and byte comparisons protect routine,
 draft, audit and NULL/zero history across the explicit schema-7 upgrade.
 """
+from archive_inputs import workouts as source_workouts
+from archive_inputs import history as source_history
 import hashlib
 import json
 from pathlib import Path
@@ -34,7 +36,7 @@ def test_schema7_preserves_every_existing_cell_and_original_bytes(phase4_root):
     root=phase4_root;migrate_storage(root,6)
     with database_session(root,write=True) as db:
         a,b,r,other,e=household(db);saved,_=manual(db,a,r,'2020-01-01',weight_0='0')
-        w.start(db,b,other,'America/Indiana/Indianapolis')
+        source_workouts.start(db,b,other,'America/Indiana/Indianapolis')
         names=[row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")]
         before={name:[tuple(row) for row in db.execute(f'SELECT * FROM {name} ORDER BY 1')] for name in names}
     original=selected(root);data=original.read_bytes()
@@ -126,13 +128,13 @@ def test_clock_display_and_minute_correction_preserve_original_precision(phase9_
     with database_session(phase9_root,write=True) as db:
         a,b,r,other,e=household(db)
         with patch.object(w,'now',return_value=datetime(2020,1,1,14,45,35,123456,tzinfo=timezone.utc)):
-            session,_=w.start(db,a,r,'America/Indiana/Indianapolis')
-            rows=w.entries(db,a,session)
+            session,_=source_workouts.start(db,a,r,'America/Indiana/Indianapolis')
+            rows=source_workouts.entries(db,a,session)
             values=dict(revision='0',entry_id=rows[0]['id'],current_position='0',weight='40')
-            w.finish(db,a,session,values)
-        parent,rows=h.effective(db,a,session)
-        h.correct(db,a,session,dict(confirm='yes',correction_revision='0',workout_date=parent['workout_date'],workout_time=parent['workout_time'][:5],weight_0='41'))
-        corrected,_=h.effective(db,a,session)
+            source_workouts.finish(db,a,session,values)
+        parent,rows=source_history.effective(db,a,session)
+        source_history.correct(db,a,session,dict(confirm='yes',correction_revision='0',workout_date=parent['workout_date'],workout_time=parent['workout_time'][:5],weight_0='41'))
+        corrected,_=source_history.effective(db,a,session)
         assert corrected['occurred_at']==parent['occurred_at'] and corrected['workout_time']==parent['workout_time']
         assert c.entry(db,a,r,db.execute('SELECT id FROM routine_exercises WHERE routine_id=? ORDER BY position',(r,)).fetchone()[0])['target_sets']==3
 
@@ -192,13 +194,13 @@ def test_v4_supports_release09_schema7_and_code_only_updates(tmp_path,source_sch
 def test_historical_seconds_only_completion_keeps_zero_and_null(phase9_root):
     """Historical review uses normalized actuals without changing an active draft."""
     with database_session(phase9_root,write=True) as db:
-        a,b,r,other,e=household(db);draft,_=w.start(db,a,r,'America/Indiana/Indianapolis')
+        a,b,r,other,e=household(db);draft,_=source_workouts.start(db,a,r,'America/Indiana/Indianapolis')
         saved,_=manual(db,a,r,'2020-01-02',weight_0='0',seconds_1='120')
-        parent,rows=h.effective(db,a,saved)
+        parent,rows=source_history.effective(db,a,saved)
         assert rows[0]['actual_weight_tenths_lb']==0 and rows[1]['actual_duration_seconds']==120
         assert w.active(db,a)['id']==draft
-        h.correct(db,a,saved,dict(confirm='yes',correction_revision='0',workout_date=parent['workout_date'],workout_time='',weight_0='0',minutes_1='3',seconds_1='150'))
-        assert h.effective(db,a,saved)[1][1]['actual_duration_seconds']==330
+        source_history.correct(db,a,saved,dict(confirm='yes',correction_revision='0',workout_date=parent['workout_date'],workout_time='',weight_0='0',minutes_1='3',seconds_1='150'))
+        assert source_history.effective(db,a,saved)[1][1]['actual_duration_seconds']==330
 
 
 def test_rejected_new_defaults_never_insert_an_incomplete_identity(phase9_root):

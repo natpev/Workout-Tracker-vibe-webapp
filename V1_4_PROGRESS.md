@@ -340,3 +340,14 @@ projected by the native deletion service. Earlier backups are separately
 restored and upgraded before testing current deletion. 309 focused tests
 passed, with two updater cases outside this run. Next isolate the remaining
 pre-16 write fixtures from the shipped history, workout and catalog APIs.
+
+### Native history and live entry checkpoint
+
+Case 19. The application now reads and writes native sessions and sets through
+the history and workout services. Synthetic old-image writers moved to
+tests/archive_inputs, which is excluded from the app image. Conversion and
+archive verification use the real migration readers. Tests that cross the
+upgrade switch call the current service on schema 16. The broader run
+exposed six fixture setup failures. After fixing their old-schema seeding
+and collision injection, all 79 tests in the affected suites passed. Next
+separate the old configuration fixtures and run all three CI jobs again.

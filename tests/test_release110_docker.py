@@ -1,5 +1,6 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
 """Real image/CLI/SQLite rehearsals; only disposable mounted synthetic records."""
+from archive_inputs import workouts as source_workouts
 import os
 import json
 import pytest
@@ -34,29 +35,23 @@ def run(root, script):
 
 def seed(tmp_path):
     """Use actual released schema 13 and non-generic settings, not a version-marker fake."""
-    run(
-        tmp_path,
-        """
-from pathlib import Path
-import json
-from workout_tracker.storage import initialize_storage,database_session
-from workout_tracker.migrations import migrate_storage
-from workout_tracker import catalog as c,history as h,workouts as w,garmin as g,body_weight as b
-root=Path('/fixture/storage');initialize_storage(root);migrate_storage(root,13)
-with database_session(root,write=True) as db:
-    person=c.create_person(db,'Container person');routine=c.create_routine(db,person,'Container routine')
-    entry=c.add_entry(db,person,routine,dict(name='Preserved exercise',measurement_type='flex',capabilities=3,target_sets='2',target_reps='15',weight_basis='per_side'))
-    exercise=c.entry(db,person,routine,entry)['exercise_id']
-    form=h.prepare(db,person,routine,dict(workout_date='2020-01-01',workout_time='08:00'),'UTC')
-    h.complete_historical(db,person,form,dict(weight_0='40',reps_0_0='15',status_0_0='completed',status_0_1='skipped'))
-    draft,_=w.start(db,person,routine,'UTC')
-    b.manual(db,person,dict(date='2020-01-01',time='09:00',weight='219.123'),'UTC')
-    g.import_weights(db,person,[dict(measured_at='2020-01-01T10:00:00.000000+00:00',weight_milli_lb=220462,source_value='{"unit":"g","value":"100000"}')])
-with g.storage_lock(root,exclusive=True) as locked:
-    g.write(locked,dict(version=1,people={person:dict(connected=False,key='synthetic-private-key',token='synthetic-private-token')}))
-Path('/fixture/ids.json').write_text(json.dumps(dict(person=person,exercise=exercise,draft=draft)))
-""",
-    )
+    from workout_tracker.storage import initialize_storage,database_session
+    from workout_tracker.migrations import migrate_storage
+    from archive_inputs import history as h
+    from workout_tracker import catalog as c,workouts as w,garmin as g,body_weight as b
+    root=tmp_path / 'storage';initialize_storage(root);migrate_storage(root,13)
+    with database_session(root,write=True) as db:
+        person=c.create_person(db,'Container person');routine=c.create_routine(db,person,'Container routine')
+        entry=c.add_entry(db,person,routine,dict(name='Preserved exercise',measurement_type='flex',capabilities=3,target_sets='2',target_reps='15',weight_basis='per_side'))
+        exercise=c.entry(db,person,routine,entry)['exercise_id']
+        form=h.prepare(db,person,routine,dict(workout_date='2020-01-01',workout_time='08:00'),'UTC')
+        h.complete_historical(db,person,form,dict(weight_0='40',reps_0_0='15',status_0_0='completed',status_0_1='skipped'))
+        draft,_=source_workouts.start(db,person,routine,'UTC')
+        b.manual(db,person,dict(date='2020-01-01',time='09:00',weight='219.123'),'UTC')
+        g.import_weights(db,person,[dict(measured_at='2020-01-01T10:00:00.000000+00:00',weight_milli_lb=220462,source_value='{"unit":"g","value":"100000"}')])
+    with g.storage_lock(root,exclusive=True) as locked:
+        g.write(locked,dict(version=1,people={person:dict(connected=False,key='synthetic-private-key',token='synthetic-private-token')}))
+    (tmp_path / 'ids.json').write_text(json.dumps(dict(person=person,exercise=exercise,draft=draft)))
 
 
 def test_real_schema13_cli_upgrade_preserves_settings_credentials_and_ego_recovery(

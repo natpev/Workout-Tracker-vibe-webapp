@@ -5,6 +5,7 @@ Services run inside real SQLite transactions; failure tests assert committed
 state survives bad input and stale revisions. No real workouts are accessed.
 """
 
+from archive_inputs import workouts as source_workouts
 from datetime import datetime, timezone
 import sqlite3
 from unittest.mock import patch
@@ -15,20 +16,14 @@ from workout_tracker import catalog as c, workouts as w
 from workout_tracker.storage import database_session
 
 
-def seed(db):
-    """Build two synthetic people and a mixed Weight/Time routine with fixed identity."""
-    a, b = c.create_person(db, 'A'), c.create_person(db, 'B')
-    routine = c.create_routine(db, a, 'Strength')
-    first = c.add_entry(db, a, routine, dict(name='Bench',measurement_type='weight',target_sets='3',target_reps='12',notes='Slow'))
-    c.add_entry(db, a, routine, dict(name='Plank',measurement_type='time',target_sets='3',minutes='0',seconds='45'))
-    return a, b, routine, first
+from native_workflows import mixed as seed
 
 
 def data(db, person, identity, **values):
     """Build a valid blank-entry update at the current persisted revision."""
     parent = w.session(db, person, identity)
-    rows = w.entries(db, person, identity)
-    return dict(revision=str(parent['revision']),entry_id=rows[0]['id'],current_position='0',weight='',minutes='',seconds='',increase='', **values)
+    rows = source_workouts.entries(db, person, identity)
+    return dict(revision=str(parent['revision']),entry_id=rows[0]['id'],current_position='0',weight='',automatic_sets='yes',increase='', **values)
 
 
 @pytest.mark.parametrize('raw,expected', [('40.99',409),('42.56',425),('40',400),('0',0),('0.09',0),('.5',5),('',None),('40.99999999999999',409)])
@@ -57,9 +52,9 @@ def test_duration_partial_zero_and_invalid(minutes, seconds):
         w.duration_seconds(minutes, seconds)
 
 
-def test_start_snapshot_one_draft_timezone_and_independent_users(phase3_root):
+def test_start_snapshot_one_draft_timezone_and_independent_users(native_root):
     """Start records server-local date, snapshots and blank values; retry resumes."""
-    with database_session(phase3_root, write=True) as db:
+    with database_session(native_root, write=True) as db:
         a,b,r,item = seed(db)
         with patch.object(w, 'now', return_value=datetime(2026,1,2,2,0,tzinfo=timezone.utc)):
             identity, created = w.start(db,a,r,'America/Indiana/Indianapolis')
@@ -68,25 +63,25 @@ def test_start_snapshot_one_draft_timezone_and_independent_users(phase3_root):
         assert w.count_performed(rows) == 0
         assert len(rows) == 2 and rows[0]['name'] == 'Bench' and rows[1]['target_duration_seconds'] == 45
         assert w.start(db,a,r,'UTC') == (identity,False)
-        c.update_entry(db,a,r,item,dict(measurement_type='time',target_sets='5',minutes='1',seconds='0'))
+        c.update_entry(db,a,r,item,dict(capabilities=4,target_sets='5',minutes='1',seconds='0'),confirmed_type_change=True)
         c.update_definition(db,a,rows[0]['exercise_id'],'Renamed','rename')
         db.execute('DELETE FROM routine_exercises WHERE id=?',(item,))
         db.execute('UPDATE routines SET archived=1 WHERE id=?',(r,))
         assert w.entries(db,a,identity)[0]['name'] == 'Bench'
-        assert w.entries(db,a,identity)[0]['measurement_type'] == 'weight'
+        assert w.entries(db,a,identity)[0]['capabilities'] == 3
         copied = c.create_routine(db,b,'Independent')
-        c.add_entry(db,b,copied,dict(name='Time',measurement_type='time',target_sets='1',minutes='0',seconds='1'))
+        c.add_entry(db,b,copied,dict(name='Time',capabilities=4,target_sets='1',minutes='0',seconds='1'))
         other,_ = w.start(db,b,copied,'UTC')
         assert other != identity and w.active(db,b)['id'] == other
 
 
-def test_saves_progress_conflicts_and_completion_retries(phase3_root):
+def test_saves_progress_conflicts_and_completion_retries(native_root):
     """Zero counts; a stale revision cannot erase saved data; finish is idempotent."""
-    with database_session(phase3_root,write=True) as db:
+    with database_session(native_root,write=True) as db:
         a,b,r,_ = seed(db)
         identity,_ = w.start(db,a,r,'UTC')
         payload = data(db,a,identity)
-        payload['weight']='0'
+        payload.update(weight='0',reps_0='0')
         payload['increase']='1'
         w.update(db,a,identity,payload)
         with pytest.raises(w.RevisionConflict):
@@ -97,10 +92,10 @@ def test_saves_progress_conflicts_and_completion_retries(phase3_root):
         with pytest.raises(c.MissingRecord):
             w.session(db,b,identity)
         current=data(db,a,identity)
-        current['weight']='40.99'
+        current.update(weight='40.99',reps_0='12')
         w.finish(db,a,identity,current)
         assert w.session(db,a,identity)['status']=='completed'
-        assert w.entries(db,a,identity)[1]['actual_duration_seconds'] is None
+        assert w.entries(db,a,identity)[1]['sets'][0]['actual_duration_seconds'] is None
         assert len(w.entries(db,a,identity))==2
         assert w.finish(db,a,identity,payload)['status']=='completed'
         assert db.execute('SELECT count(*) FROM workout_sessions').fetchone()[0]==1
@@ -108,41 +103,43 @@ def test_saves_progress_conflicts_and_completion_retries(phase3_root):
             w.discard(db,a,identity,{'revision':'0','confirm':'yes'})
 
 
-def test_failed_later_update_keeps_previous_commit(phase3_root):
+def test_failed_later_update_keeps_previous_commit(native_root):
     """A malformed timed update rolls back while previously saved weight survives."""
-    with database_session(phase3_root,write=True) as db:
+    with database_session(native_root,write=True) as db:
         a,_,r,_=seed(db)
         identity,_=w.start(db,a,r,'UTC')
         payload=data(db,a,identity); payload['weight']='42.56'
         w.update(db,a,identity,payload)
     with pytest.raises(c.ValidationError):
-        with database_session(phase3_root,write=True) as db:
+        with database_session(native_root,write=True) as db:
             payload=data(db,a,identity)
-            payload.update(entry_id=w.entries(db,a,identity)[1]['id'],minutes='1',seconds='bad')
+            payload.update(entry_id=w.entries(db,a,identity)[1]['id'],minutes_0='1',seconds_0='bad')
             w.update(db,a,identity,payload)
-    with database_session(phase3_root) as db:
+    with database_session(native_root) as db:
         assert w.entries(db,a,identity)[0]['actual_weight_tenths_lb']==425
         assert w.session(db,a,identity)['revision']==1
 
 
-def test_all_skipped_confirmation_and_discard_retain_rows(phase3_root):
-    """Unconfirmed finish rolls back; confirmed discard changes status, not rows."""
-    with database_session(phase3_root,write=True) as db:
+def test_all_skipped_confirmation_and_discard_removes_only_draft(native_root):
+    """Unconfirmed finish rolls back; confirmed discard removes its draft and linked sets."""
+    with database_session(native_root,write=True) as db:
         a,_,r,_=seed(db); identity,_=w.start(db,a,r,'UTC')
     with pytest.raises(w.AllSkipped):
-        with database_session(phase3_root,write=True) as db:
+        with database_session(native_root,write=True) as db:
             w.finish(db,a,identity,data(db,a,identity))
-    with database_session(phase3_root,write=True) as db:
+    with database_session(native_root,write=True) as db:
         assert w.session(db,a,identity)['revision']==0
         with pytest.raises(c.ValidationError):
             w.discard(db,a,identity,{'revision':'0'})
         w.discard(db,a,identity,{'revision':'0','confirm':'yes'})
-        assert len(w.entries(db,a,identity))==2
+        assert db.execute("SELECT count(*) FROM workout_sessions").fetchone()[0]==0
+        assert db.execute("SELECT count(*) FROM workout_entries").fetchone()[0]==0
+        assert db.execute("SELECT count(*) FROM workout_sets").fetchone()[0]==0
         assert w.active(db,a) is None
         next_id,_=w.start(db,a,r,'UTC')
         payload=data(db,a,next_id);payload['confirm_all_skipped']='yes'
         w.finish(db,a,next_id,payload)
-        assert all(row['actual_weight_tenths_lb'] is None and row['actual_duration_seconds'] is None for row in w.entries(db,a,next_id))
+        assert all(row['actual_weight_tenths_lb'] is None and all(item['actual_duration_seconds'] is None for item in row['sets']) for row in w.entries(db,a,next_id))
 
 
 def test_previous_matching_skip_and_increase_no_prefill(native_root):
@@ -173,8 +170,10 @@ def test_previous_matching_skip_and_increase_no_prefill(native_root):
 def test_database_rejects_invalid_measurement_combinations(phase3_root,change):
     """Constraints protect types and NULL rules even if service validation is bypassed."""
     with database_session(phase3_root,write=True) as db:
-        a,_,r,_=seed(db);identity,_=w.start(db,a,r,'UTC')
-        row=w.entries(db,a,identity)[0]
+        from test_history import seed as old_routine
+        a,_,r,_=old_routine(db)
+        identity,_=source_workouts.start(db,a,r,'UTC')
+        row=source_workouts.entries(db,a,identity)[0]
         with pytest.raises(sqlite3.IntegrityError):
             db.execute(f'UPDATE workout_entries SET {change} WHERE id=?',(row['id'],))
 
@@ -203,9 +202,9 @@ def test_previous_history_never_mixes_tracking_types_or_users(native_root):
             w.start(db,b,r,'UTC')
 
 
-def test_finish_failure_rolls_back_pending_input_and_completion(phase3_root):
+def test_finish_failure_rolls_back_pending_input_and_completion(native_root):
     """An error after changing a pending entry cannot partially complete or erase a save."""
-    with database_session(phase3_root,write=True) as db:
+    with database_session(native_root,write=True) as db:
         a,_,r,_=seed(db);identity,_=w.start(db,a,r,'UTC')
         payload=data(db,a,identity);payload['weight']='40'
         w.update(db,a,identity,payload)
@@ -220,25 +219,25 @@ def test_finish_failure_rolls_back_pending_input_and_completion(phase3_root):
         return original(*args)
 
     with pytest.raises(c.ValidationError):
-        with database_session(phase3_root,write=True) as db:
-            payload=data(db,a,identity);payload['weight']='42.56'
+        with database_session(native_root,write=True) as db:
+            payload=data(db,a,identity);payload.update(weight='42.56',reps_0='12')
             with patch.object(w,'entries',side_effect=fail_after_update):
                 w.finish(db,a,identity,payload)
-    with database_session(phase3_root) as db:
+    with database_session(native_root) as db:
         assert w.entries(db,a,identity)[0]['actual_weight_tenths_lb']==400
         assert w.session(db,a,identity)['status']=='draft'
         assert w.session(db,a,identity)['revision']==1
 
 
-def test_real_concurrent_start_and_update_serialization(phase3_root):
+def test_real_concurrent_start_and_update_serialization(native_root):
     """Independent connections serialize starts and reject one of two stale writes."""
     from concurrent.futures import ThreadPoolExecutor
-    with database_session(phase3_root,write=True) as db:
+    with database_session(native_root,write=True) as db:
         a,_,r,_=seed(db)
 
     def begin(_):
         """Start through a separately locked connection like another worker."""
-        with database_session(phase3_root,write=True) as db:
+        with database_session(native_root,write=True) as db:
             return w.start(db,a,r,'UTC')
 
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -246,13 +245,13 @@ def test_real_concurrent_start_and_update_serialization(phase3_root):
     assert starts[0][0]==starts[1][0]
     assert sorted(result[1] for result in starts)==[False,True]
     identity=starts[0][0]
-    with database_session(phase3_root) as db:
+    with database_session(native_root) as db:
         payload=data(db,a,identity);payload['weight']='1'
 
     def write(_):
         """Both submit revision zero; exactly one may commit."""
         try:
-            with database_session(phase3_root,write=True) as db:
+            with database_session(native_root,write=True) as db:
                 w.update(db,a,identity,payload)
             return 'saved'
         except w.RevisionConflict:
@@ -260,5 +259,5 @@ def test_real_concurrent_start_and_update_serialization(phase3_root):
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert sorted(pool.map(write,range(2)))==['conflict','saved']
-    with database_session(phase3_root) as db:
+    with database_session(native_root) as db:
         assert w.session(db,a,identity)['revision']==1

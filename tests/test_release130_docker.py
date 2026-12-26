@@ -1,7 +1,6 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
 """Real isolated image verifies schema 15, source preservation and recovery."""
 
-import inspect
 import os
 import pytest
 from test_release110_docker import run
@@ -16,6 +15,9 @@ pytestmark = pytest.mark.skipif(
 def test_schema15_real_candidate_normalization_backup_restore_and_no_startup_migration(
     tmp_path,
 ):
+    # Only synthetic inputs are built on the host. All upgrade, preservation,
+    # startup and restore assertions run in the shipped image.
+    person, _, _, ids, config = legacy(tmp_path / "storage")
     script = (
         """
 from pathlib import Path
@@ -29,10 +31,9 @@ from workout_tracker.configuration_protection import capture
 from workout_tracker.maintenance import backup, restore
 from workout_tracker.database_download import snapshot
 """
-        + inspect.getsource(legacy)
+        + "person, ids, config = " + repr((person, ids, config)) + "\n"
         + """
 root=Path('/fixture/storage')
-person,other,routine,ids,config=legacy(root)
 migrate_storage(root,14)
 manifest=root/'config/active.json';selection=manifest.read_bytes()
 source=root/'data'/json.loads(selection)['database'];content=source.read_bytes()
@@ -43,7 +44,8 @@ migrate_storage(root,15)
 assert source.read_bytes()==content and APP_VERSION=='1.4.0' and TARGET_SCHEMA_VERSION==16
 with database_session(root) as db:
     assert capture(db)==config
-    rows=h.effective(db,person,ids[0])[1]
+    from workout_tracker import archive_history
+    rows=archive_history.effective(db,person,ids[0])[1]
     assert [s['actual_reps'] for s in rows[0]['sets']]==[12]*3
     assert rows[1]['legacy_duration_seconds']==60
     assert [s['actual_duration_seconds'] for s in rows[1]['sets']]==[45,45]

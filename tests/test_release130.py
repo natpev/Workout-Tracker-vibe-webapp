@@ -1,6 +1,8 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
 """Schema-15 normalization rehearsals use only synthetic copied databases."""
 
+from archive_inputs import workouts as source_workouts
+from archive_inputs import history as source_history
 import json
 import sqlite3
 from pathlib import Path
@@ -68,20 +70,20 @@ def legacy(root, version=10):
                 dict(confirm_all_skipped="yes"),
             )
         ):
-            form = h.prepare(
+            form = source_history.prepare(
                 db,
                 person,
                 routine,
                 dict(workout_date=f"2020-01-0{index + 1}", workout_time=""),
                 "UTC",
             )
-            ids.append(h.complete_historical(db, person, form, values))
+            ids.append(source_history.complete_historical(db, person, form, values))
     migrate_storage(root, 10)
     with database_session(root, write=True) as db:
-        form = h.prepare(
+        form = source_history.prepare(
             db, person, routine, dict(workout_date="2020-01-03", workout_time=""), "UTC"
         )
-        explicit = h.complete_historical(
+        explicit = source_history.complete_historical(
             db,
             person,
             form,
@@ -98,13 +100,13 @@ def test_normalization_originals_provenance_and_corrections(tmp_path):
     original = selected(root)
     content = original.read_bytes()
     with database_session(root) as db:
-        raw = [h.effective(db, person, i) for i in ids]
+        raw = [source_history.effective(db, person, i) for i in ids]
     migrate_storage(root, 15)
     assert original.read_bytes() == content and selected(root) != original
     assert migrate_storage(root, 15)["changed"] is False
     with database_session(root, write=True) as db:
         assert capture(db) == config
-        first = h.effective(db, person, ids[0])[1]
+        first = source_history.effective(db, person, ids[0])[1]
         assert [s["actual_reps"] for s in first[0]["sets"]] == [12] * 3
         assert [o["actual_reps"] for o in first[0]["origins"]] == ["prescription"] * 3
         assert first[1]["legacy_duration_seconds"] == 60
@@ -113,32 +115,32 @@ def test_normalization_originals_provenance_and_corrections(tmp_path):
             first[2]["legacy_duration_seconds"] == 65
             and first[2]["actual_weight_tenths_lb"] == 300
         )
-        assert h.effective(db, person, ids[1])[1][0]["sets"][-1]["actual_reps"] == 0
+        assert source_history.effective(db, person, ids[1])[1][0]["sets"][-1]["actual_reps"] == 0
         assert all(
             s["status"] == "skipped"
-            for r in h.effective(db, person, ids[2])[1]
+            for r in source_history.effective(db, person, ids[2])[1]
             for s in r["sets"]
         )
-        assert not h.all_completed(db, other)
+        assert not source_history.all_completed(db, other)
         for identity, (_, oldrows) in zip(ids, raw):
             assert [
                 {k: r[k] for k in old}
-                for r, old in zip(h.original(db, person, identity)[1], oldrows)
+                for r, old in zip(source_history.original(db, person, identity)[1], oldrows)
             ] == oldrows
-        parent, rows = h.effective(db, person, ids[0])
+        parent, rows = source_history.effective(db, person, ids[0])
         form = values_for_rows(parent, rows, True, clock)
         form.update(confirm="yes", reps_0_2="8")
-        h.correct(db, person, ids[0], form)
-        current = h.effective(db, person, ids[0])[1]
+        source_history.correct(db, person, ids[0], form)
+        current = source_history.effective(db, person, ids[0])[1]
         assert current[0]["sets"][-1]["actual_reps"] == 8
         assert current[0]["origins"][-1]["actual_reps"] == "recorded"
         assert current[1]["legacy_duration_seconds"] == 60
         assert current[1]["prefer_legacy_duration"] is True
         assert [
             {k: r[k] for k in old}
-            for r, old in zip(h.original(db, person, ids[0])[1], raw[0][1])
+            for r, old in zip(source_history.original(db, person, ids[0])[1], raw[0][1])
         ] == raw[0][1]
-        h.validate_chain(db, person, ids[0])
+        source_history.validate_chain(db, person, ids[0])
     inspect_storage(root)
 
 
@@ -153,7 +155,7 @@ def test_supported_archive_upgrade(tmp_path, version):
     migrate_storage(root, 15)
     assert original.read_bytes() == before
     with database_session(root) as db:
-        assert len(h.effective(db, person, ids[0])[1][0]["sets"]) == 3
+        assert len(source_history.effective(db, person, ids[0])[1][0]["sets"]) == 3
 
 
 def test_failed_candidate_and_provenance_damage(tmp_path):
@@ -188,11 +190,11 @@ def test_charts_and_compact_previous(tmp_path):
     migrate_storage(root, 16)
     with database_session(root, write=True) as db:
         assert (
-            w.latest_measurement(h.effective(db, person, ids[0])[1][0])
+            w.latest_measurement(source_history.effective(db, person, ids[0])[1][0])
             == "60 lbs - Reps: 12-12-12"
         )
         # Add a modern occurrence using the same permanent definition and meaning.
-        form = h.prepare(
+        form = source_history.prepare(
             db, person, routine, dict(workout_date="2020-02-01", workout_time=""), "UTC"
         )
         values = dict(weight_0="75", weight_2="40")
@@ -203,7 +205,7 @@ def test_charts_and_compact_previous(tmp_path):
                     values[f"reps_{e}_{s}"] = "12"
                 else:
                     values[f"seconds_{e}_{s}"] = str(62 - s)
-        h.complete_historical(db, person, form, values)
+        source_history.complete_historical(db, person, form, values)
         charts = h.chart_series(db, person, {})
         assert not any(x["kind"] == "reps" for x in charts)
         row = next(x for x in charts if x["name"] == "Row")
@@ -220,7 +222,7 @@ def test_live_completion_and_restored_schema14_archive(tmp_path):
     person, _, routine, _, _ = legacy(root)
     # A genuine legacy schema-10 draft still requires real reps on completion.
     with database_session(root, write=True) as db:
-        sid, _ = w.start(db, person, routine, "UTC")
+        sid, _ = source_workouts.start(db, person, routine, "UTC")
         for index, measurements in enumerate(
             (
                 dict(weight="22.5", reps_0="12", reps_1="10", reps_2="0"),
@@ -228,21 +230,21 @@ def test_live_completion_and_restored_schema14_archive(tmp_path):
                 dict(weight="30", seconds="65"),
             )
         ):
-            row = w.entries(db, person, sid)[index]
+            row = source_workouts.entries(db, person, sid)[index]
             payload = dict(
                 entry_id=row["id"],
                 revision=str(w.session(db, person, sid)["revision"]),
                 current_position=str(index),
                 **measurements,
             )
-            w.update(db, person, sid, payload)
+            source_workouts.update(db, person, sid, payload)
         payload["revision"] = str(w.session(db, person, sid)["revision"])
-        w.finish(db, person, sid, payload)
+        source_workouts.finish(db, person, sid, payload)
     migrate_storage(root, 14)
     saved = backup(root, uuid4().hex)
     migrate_storage(root, 15)
     with database_session(root, write=True) as db:
-        row = h.effective(db, person, sid)[1][0]
+        row = source_history.effective(db, person, sid)[1][0]
         assert w.latest_measurement(row) == "22.5 lbs - Reps: 12-10-0"
         before = capture(db)
     # An old archive is restored into a disposable compatible application first.
@@ -260,7 +262,7 @@ def test_live_completion_and_restored_schema14_archive(tmp_path):
     with database_session(other) as db:
         assert capture(db) == before
         assert (
-            w.latest_measurement(h.effective(db, person, sid)[1][0])
+            w.latest_measurement(source_history.effective(db, person, sid)[1][0])
             == "22.5 lbs - Reps: 12-10-0"
         )
     inspect_storage(other)
@@ -272,7 +274,7 @@ def test_preexisting_audit_new_duration_correction_and_deletion(tmp_path):
     with database_session(root, write=True) as db:
         from test_history import correction_payload
 
-        h.correct(
+        source_history.correct(
             db, person, ids[0], correction_payload(db, person, ids[0], weight_0="65")
         )
         audits = [tuple(r) for r in db.execute("SELECT * FROM workout_corrections")]
@@ -281,14 +283,14 @@ def test_preexisting_audit_new_duration_correction_and_deletion(tmp_path):
         assert [
             tuple(r) for r in db.execute("SELECT * FROM workout_corrections")
         ] == audits
-        parent, rows = h.effective(db, person, ids[0])
+        parent, rows = source_history.effective(db, person, ids[0])
         values = values_for_rows(parent, rows, True, clock)
         values["confirm"] = "yes"
         with pytest.raises(c.ValidationError, match="No corrected"):
-            h.correct(db, person, ids[0], values)
+            source_history.correct(db, person, ids[0], values)
         values["seconds_1_1"] = "75"
-        h.correct(db, person, ids[0], values)
-        assert h.original(db, person, ids[0])[1][1]["actual_duration_seconds"] == 60
+        source_history.correct(db, person, ids[0], values)
+        assert source_history.original(db, person, ids[0])[1][1]["actual_duration_seconds"] == 60
     inspect_storage(root)
     migrate_storage(root, 16)
     with database_session(root, write=True) as db:
@@ -302,7 +304,7 @@ def test_preexisting_audit_new_duration_correction_and_deletion(tmp_path):
             exercise,
             dict(revision=impact["revision"], confirm="yes", phrase="DELETE"),
         )
-        h.validate_chain(db, person, ids[0])
+        source_history.validate_chain(db, person, ids[0])
         plank = next(
             chart
             for chart in h.chart_series(db, person, {})
@@ -317,10 +319,10 @@ def test_corrected_normalized_provenance_chain_cannot_be_forged(tmp_path):
     person, _, _, ids, _ = legacy(root)
     migrate_storage(root, 15)
     with database_session(root, write=True) as db:
-        parent, rows = h.effective(db, person, ids[0])
+        parent, rows = source_history.effective(db, person, ids[0])
         values = values_for_rows(parent, rows, True, clock)
         values.update(confirm="yes", reps_0_1="7")
-        h.correct(db, person, ids[0], values)
+        source_history.correct(db, person, ids[0], values)
         audit = db.execute(
             "SELECT * FROM workout_corrections ORDER BY revision DESC LIMIT 1"
         ).fetchone()
@@ -388,7 +390,7 @@ def test_normalized_reports_csv_and_date_correction_keep_original_time(tmp_path)
     person, _, routine, ids, _ = legacy(root)
     migrate_storage(root, 15)
     with database_session(root, write=True) as db:
-        parent, rows = h.effective(db, person, ids[0])
+        parent, rows = source_history.effective(db, person, ids[0])
         from workout_tracker.csv_export import wide_csv
         from workout_tracker import reports
 
@@ -399,12 +401,12 @@ def test_normalized_reports_csv_and_date_correction_keep_original_time(tmp_path)
         assert rows[1]["origins"][0]["actual_duration_seconds"]=="prescription"
         values = values_for_rows(parent, rows, True, clock)
         values.update(confirm="yes", workout_date="2020-01-09")
-        h.correct(db, person, ids[0], values)
-        assert h.effective(db, person, ids[0])[0]["workout_date"] == "2020-01-09"
-        assert h.effective(db, person, ids[0])[1][1]["prefer_legacy_duration"] is True
+        source_history.correct(db, person, ids[0], values)
+        assert source_history.effective(db, person, ids[0])[0]["workout_date"] == "2020-01-09"
+        assert source_history.effective(db, person, ids[0])[1][1]["prefer_legacy_duration"] is True
     migrate_storage(root,16)
     with database_session(root) as db:
-        report = reports.build(dict(c.person(db,person)),h.all_completed(db,person),
+        report = reports.build(dict(c.person(db,person)),source_history.all_completed(db,person),
                                "2020-01-01","2020-12-31","UTC")
         plank=[r for r in report["rows"] if r["exercise_name"]=="Plank" and r["workout_id"]==ids[0]]
         assert [r["actual_duration_seconds"] for r in plank]==[60,60]
@@ -539,7 +541,7 @@ def test_archived_basis_conversions_and_new_set_corrections_remain_exact(tmp_pat
     migrate_storage(x["root"], 15)
     assert x["original"].read_bytes() == x["source"]
     with database_session(x["root"], write=True) as db:
-        parent, rows = h.effective(db, x["a"], x["first"])
+        parent, rows = source_history.effective(db, x["a"], x["first"])
         assert rows[0]["weight_basis"] == "per_side"
         assert rows[0]["actual_weight_tenths_lb"] == 250
         assert workout_total(rows) == 1800
@@ -547,12 +549,12 @@ def test_archived_basis_conversions_and_new_set_corrections_remain_exact(tmp_pat
         values.update(
             confirm="yes", weight_0="26", reps_0_0="12", reps_0_1="10", reps_0_2="0"
         )
-        h.correct(db, x["a"], x["first"], values)
-        current = h.effective(db, x["a"], x["first"])[1]
+        source_history.correct(db, x["a"], x["first"], values)
+        current = source_history.effective(db, x["a"], x["first"])[1]
         assert current[0]["actual_weight_tenths_lb"] == 260
         assert current[0]["weight_basis"] == "per_side"
         assert current[0]["sets"][-1]["actual_reps"] == 0
-        assert h.audit(db, x["a"], x["first"])[-1]["revision"] == 4
+        assert source_history.audit(db, x["a"], x["first"])[-1]["revision"] == 4
     inspect_storage(x["root"])
 
 
@@ -561,7 +563,7 @@ def test_skipped_legacy_entries_can_receive_real_set_corrections(tmp_path):
     person, _, _, ids, _ = legacy(root)
     migrate_storage(root, 15)
     with database_session(root, write=True) as db:
-        parent, rows = h.effective(db, person, ids[2])
+        parent, rows = source_history.effective(db, person, ids[2])
         values = values_for_rows(parent, rows, True, clock)
         values.update(
             confirm="yes",
@@ -574,14 +576,14 @@ def test_skipped_legacy_entries_can_receive_real_set_corrections(tmp_path):
             status_2_0="completed",
             seconds_2_0="65",
         )
-        h.correct(db, person, ids[2], values)
-        current = h.effective(db, person, ids[2])[1]
+        source_history.correct(db, person, ids[2], values)
+        current = source_history.effective(db, person, ids[2])[1]
         assert current[0]["sets"][0]["actual_reps"] == 0
         assert current[1]["sets"][0]["actual_duration_seconds"] == 60
         assert current[1]["legacy_duration_seconds"] is None
         assert current[2]["sets"][0]["actual_duration_seconds"] == 65
         assert current[2]["legacy_duration_seconds"] is None
-        assert h.original(db, person, ids[2])[1][1]["actual_duration_seconds"] is None
+        assert source_history.original(db, person, ids[2])[1][1]["actual_duration_seconds"] is None
     inspect_storage(root)
 
 
@@ -604,12 +606,12 @@ def test_materialized_result_corruption_cannot_authorize_a_correction(tmp_path):
         )
         db.create_function("normalization_in_progress", 0, lambda: 0)
     with database_session(root, write=True) as db:
-        parent, rows = h.effective(db, person, ids[0])
+        parent, rows = source_history.effective(db, person, ids[0])
         values = values_for_rows(parent, rows, True, clock)
         values.update(confirm="yes", weight_0="70")
         count = db.execute("SELECT count(*) FROM workout_corrections").fetchone()[0]
         with pytest.raises(StorageError, match="Normalized history changed"):
-            h.correct(db, person, ids[0], values)
+            source_history.correct(db, person, ids[0], values)
         assert (
             db.execute("SELECT count(*) FROM workout_corrections").fetchone()[0]
             == count
@@ -628,6 +630,6 @@ def test_compact_previous_performance_from_older_sqlite_row(tmp_path):
                              reps_0_0="12", reps_0_1="10", reps_0_2="0")
     migrate_storage(root, 16)
     with database_session(root) as db:
-        row = h.effective(db, person, identity)[1][0]
+        row = source_history.effective(db, person, identity)[1][0]
         assert latest_measurement(row) == "40.9 lbs - Reps: 12-10-0"
         assert latest_measurement(dict(row, capabilities=1)) == "40.9 lbs"
