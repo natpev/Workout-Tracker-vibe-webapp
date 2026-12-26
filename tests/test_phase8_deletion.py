@@ -18,6 +18,7 @@ from workout_tracker.maintenance import logical_check
 from test_history import seed,manual,correction_payload
 from test_shared_library import cells,selected
 from test_catalog import weight
+from native_workflows import mixed, past
 
 
 @pytest.fixture
@@ -74,14 +75,18 @@ def test_migration6_failure_retains_schema5(phase4_root,fault):
     assert inspect_storage(root)['schema_version']==5
 
 
+def current_household(db):
+    a,b,r,item=mixed(db)
+    other=c.copy_routine(db,a,r,b,'B routine')
+    return a,b,r,other,c.entry(db,a,r,item)['exercise_id']
+
+
 def test_global_delete_projects_corrections_preserves_others_and_releases_name(native_root):
     """One identity disappears for both people, while every unrelated value remains."""
     root=native_root
     with database_session(root,write=True) as db:
-        from native_workflows import mixed, past, correction
-        a,b,r,item=mixed(db)
-        other=c.copy_routine(db,a,r,b,'B routine')
-        e=c.entry(db,a,r,item)['exercise_id']
+        from native_workflows import correction
+        a,b,r,other,e=current_household(db)
         bench = dict(capabilities=3,target_sets='3',target_reps='12',weight_basis='per_side')
         ids=[]
         for person,routine in ((a,r),(b,other)):
@@ -108,13 +113,13 @@ def test_global_delete_projects_corrections_preserves_others_and_releases_name(n
     logical_check(selected(root),16)
 
 
-def test_routine_hard_delete_preserves_completed_native_and_historical_workouts(phase8_root):
+def test_routine_hard_delete_preserves_completed_native_and_historical_workouts(native_root):
     """Routine references are immutable snapshot IDs, not required live definitions."""
-    with database_session(phase8_root,write=True) as db:
-        a,b,r,other,e=household(db)
-        historical,_=manual(db,a,r,'2020-01-01',weight_0='0')
+    with database_session(native_root,write=True) as db:
+        a,b,r,other,e=current_household(db)
+        historical=past(db,a,r,'2020-01-01',(0,[12]*3),(None,[None]*3))
         native,_=w.start(db,a,r,'UTC');entry=w.entries(db,a,native)[0]
-        w.finish(db,a,native,dict(revision='0',entry_id=entry['id'],current_position='0',weight='40'))
+        w.finish(db,a,native,dict(revision='0',entry_id=entry['id'],current_position='0',weight='40',automatic_sets='yes',reps_0='12'))
         before=[(identity,h.effective(db,a,identity)[1]) for identity in (historical,native)]
         d.delete_routine(db,a,r,approval(db,'routine',r,a))
         assert db.execute('SELECT 1 FROM routines WHERE id=?',(r,)).fetchone() is None
@@ -124,14 +129,14 @@ def test_routine_hard_delete_preserves_completed_native_and_historical_workouts(
         for identity,rows in before:
             parent,actual=h.effective(db,a,identity)
             assert parent['routine_deleted'] and rows==actual
-    logical_check(selected(phase8_root),6)
+    logical_check(selected(native_root),16)
 
 
 @pytest.mark.parametrize('kind',['exercise','routine'])
-def test_active_draft_and_invalid_or_stale_confirmation_are_blocked(phase8_root,kind):
+def test_active_draft_and_invalid_or_stale_confirmation_are_blocked(native_root,kind):
     """Draft protection and typed/revision checks precede all row writes."""
-    with database_session(phase8_root,write=True) as db:
-        a,b,r,other,e=household(db);identity=e if kind=='exercise' else r
+    with database_session(native_root,write=True) as db:
+        a,b,r,other,e=current_household(db);identity=e if kind=='exercise' else r
         delete=d.delete_exercise if kind=='exercise' else d.delete_routine
         form=approval(db,kind,identity,a);before=cells(db)
         for values in ({**form,'confirm':''},{**form,'phrase':'INVALID'},{**form,'revision':'stale'}):
@@ -142,12 +147,12 @@ def test_active_draft_and_invalid_or_stale_confirmation_are_blocked(phase8_root,
         assert w.active(db,a)['id']==draft
 
 
-def test_empty_workouts_pending_forms_and_atomic_failure(phase8_root):
+def test_empty_workouts_pending_forms_and_atomic_failure(native_root):
     """Empty saved workouts disappear; pending forms invalidate; failure rolls all back."""
-    root=phase8_root
+    root=native_root
     with database_session(root,write=True) as db:
-        a=c.create_person(db,'A');r=c.create_routine(db,a,'Single');item=c.add_entry(db,a,r,weight())
-        e=c.entry(db,a,r,item)['exercise_id'];saved,form=manual(db,a,r,'2020-01-01',weight_0='0')
+        a=c.create_person(db,'A');r=c.create_routine(db,a,'Single');item=c.add_entry(db,a,r,dict(name='Bench',capabilities=3,target_sets='3',target_reps='12',weight_basis='total'))
+        e=c.entry(db,a,r,item)['exercise_id'];saved=past(db,a,r,'2020-01-01',(0,[12]*3))
         pending=h.prepare(db,a,r,dict(workout_date='2020-02-01',workout_time=''),'UTC');before=cells(db)
     with pytest.raises(RuntimeError):
         with database_session(root,write=True) as db:
@@ -157,9 +162,9 @@ def test_empty_workouts_pending_forms_and_atomic_failure(phase8_root):
         assert cells(db)==before
         d.delete_exercise(db,a,e,approval(db,'exercise',e,a))
         assert h.all_completed(db,a)==[]
-        assert db.execute('SELECT count(*) FROM historical_forms').fetchone()[0]==0
+        assert db.execute('SELECT count(*) FROM workout_sessions').fetchone()[0]==0
         with pytest.raises(c.MissingRecord):h.complete_historical(db,a,pending,{'weight_0':'1'})
-    logical_check(selected(root),6)
+    logical_check(selected(root),16)
 
 
 def token(response):
@@ -174,10 +179,14 @@ def test_schema6_backup_restore_and_removed_data_in_old_backups(phase8_root):
     from uuid import uuid4
     from workout_tracker import maintenance as m
     root=phase8_root
+    archive=m.backup(root,uuid4().hex)
+    assert archive['schema_version']==6 and archive['status']=='verified'
+    assert m.restore(root,archive['id'],uuid4().hex,True)['status']=='succeeded'
+    migrate_storage(root,16)
     with database_session(root,write=True) as db:
-        a,b,r,other,e=household(db)
-        identity,_=manual(db,a,r,'2020-01-01',weight_0='0')
-    old=m.backup(root,uuid4().hex);assert old['status']=='verified' and old['schema_version']==6
+        a,b,r,other,e=current_household(db)
+        identity=past(db,a,r,'2020-01-01',(0,[12]*3),(None,[None]*3))
+    old=m.backup(root,uuid4().hex);assert old['status']=='verified' and old['schema_version']==16
     with database_session(root,write=True) as db:d.delete_exercise(db,a,e,approval(db,'exercise',e,a))
     recent=m.backup(root,uuid4().hex);assert recent['status']=='verified'
     assert m.restore(root,recent['id'],uuid4().hex,True)['status']=='succeeded'
@@ -188,16 +197,13 @@ def test_schema6_backup_restore_and_removed_data_in_old_backups(phase8_root):
     with database_session(root) as db:
         assert c.definition(db,a,e)['id']==e
         assert h.effective(db,a,identity)[1][0]['actual_weight_tenths_lb']==0
-    logical_check(selected(root),6)
+    logical_check(selected(root),16)
 
 
 def test_native_global_delete_order_skips_and_previous_reference(native_root):
     """Native completed snapshots reconcile counts while retaining zero and skipped rows."""
     with database_session(native_root,write=True) as db:
-        from native_workflows import mixed, past, correction
-        a,b,r,item=mixed(db)
-        other=c.copy_routine(db,a,r,b,'B routine')
-        e=c.entry(db,a,r,item)['exercise_id']
+        a,b,r,other,e=current_household(db)
         bench = dict(capabilities=3,target_sets='3',target_reps='12',weight_basis='per_side')
         native,_=w.start(db,a,r,'UTC');entry=w.entries(db,a,native)[0]
         w.finish(db,a,native,dict(revision='0',entry_id=entry['id'],current_position='0',weight='0',automatic_sets='yes',reps_0='12'))

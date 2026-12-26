@@ -260,11 +260,12 @@ def test_permanent_exercise_deletion_projects_new_set_audits_without_touching_bo
         identity=h.complete_historical(db,person,form,values)
         h.correct(db,person,identity,dict(values,workout_date='2020-01-02',workout_time='',confirm='yes',correction_revision='0',weight_1='50'))
         b.manual(db,person,dict(date='2020-01-02',time='08:00',weight='220'),'UTC')
+    migrate_storage(unified_root,16)
+    with database_session(unified_root,write=True) as db:
         d.delete_exercise(db,person,exercise,approval(db,'exercise',exercise,person))
         parent,rows=h.effective(db,person,identity)
         assert len(rows)==1 and rows[0]['name']=='Keep' and rows[0]['actual_weight_tenths_lb']==500
-        table = "workout_sets" if db.execute("PRAGMA user_version").fetchone()[0] == 16 else "historical_sets"
-        assert db.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 2
+        assert db.execute("SELECT count(*) FROM workout_sets").fetchone()[0] == 2
         assert len(b.records(db,person,'UTC'))==1
         logical_check_connection(db, db.execute("PRAGMA user_version").fetchone()[0])
 

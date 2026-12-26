@@ -137,17 +137,24 @@ def test_clock_display_and_minute_correction_preserve_original_precision(phase9_
         assert c.entry(db,a,r,db.execute('SELECT id FROM routine_exercises WHERE routine_id=? ORDER BY position',(r,)).fetchone()[0])['target_sets']==3
 
 
-def test_schema7_backups_restore_defaults_and_global_delete_cascades(phase9_root):
+def test_schema7_backups_restore_defaults_and_global_delete_cascades(phase9_root,native_root):
     """Exact-schema restore retains presets; global erasure leaves no default orphan."""
     from workout_tracker import deletions as d
     from test_phase8_deletion import approval
     root=phase9_root
     with database_session(root,write=True) as db:a,b,r,other,e=household(db)
     backup=m.backup(root,uuid4().hex);assert backup['schema_version']==7 and backup['status']=='verified'
-    with database_session(root,write=True) as db:d.delete_exercise(db,a,e,approval(db,'exercise',e,a))
-    with database_session(root) as db:assert db.execute('SELECT count(*) FROM exercise_defaults WHERE exercise_id=?',(e,)).fetchone()[0]==0
+    with database_session(root,write=True) as db:
+        c.update_defaults(db,a,e,dict(measurement_type='weight',target_sets='2',target_reps='15'))
     assert m.restore(root,backup['id'],uuid4().hex,True)['status']=='succeeded'
     with database_session(root) as db:assert c.exercise_defaults(db,b,e)['target_reps']==12
+
+
+    from test_phase8_deletion import current_household
+    root=native_root
+    with database_session(root,write=True) as db:a,b,r,other,e=current_household(db)
+    with database_session(root,write=True) as db:d.delete_exercise(db,a,e,approval(db,'exercise',e,a))
+    with database_session(root) as db:assert db.execute('SELECT count(*) FROM exercise_defaults WHERE exercise_id=?',(e,)).fetchone()[0]==0
 
 
 def test_all_palette_tokens_and_local_favicon_formats(native_root):

@@ -245,6 +245,7 @@ def test_icon_independent_slots_backup_restore_and_deletion(ui_data):
         icons.update(db,x['e'],'start')
         pair=icons.pairs(db,[x['e']])[x['e']];assert not pair['start']['custom'] and pair['end']['custom']
     assert restore(x['root'],saved['id'],uuid4().hex,confirm=True)['status']=='succeeded'
+    migrate_storage(x['root'],16)
     with database_session(x['root'],write=True) as db:
         assert icons.pairs(db,[x['e']])[x['e']]['start']['custom']
         from workout_tracker.deletions import delete_exercise

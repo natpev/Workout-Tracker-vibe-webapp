@@ -289,6 +289,9 @@ def test_preexisting_audit_new_duration_correction_and_deletion(tmp_path):
         values["seconds_1_1"] = "75"
         h.correct(db, person, ids[0], values)
         assert h.original(db, person, ids[0])[1][1]["actual_duration_seconds"] == 60
+    inspect_storage(root)
+    migrate_storage(root, 16)
+    with database_session(root, write=True) as db:
         from workout_tracker import deletions as d
 
         exercise = rows[2]["exercise_id"]
@@ -300,15 +303,13 @@ def test_preexisting_audit_new_duration_correction_and_deletion(tmp_path):
             dict(revision=impact["revision"], confirm="yes", phrase="DELETE"),
         )
         h.validate_chain(db, person, ids[0])
-    inspect_storage(root)
-    migrate_storage(root, 16)
-    with database_session(root) as db:
         plank = next(
             chart
             for chart in h.chart_series(db, person, {})
             if chart["name"] == "Plank"
         )
         assert plank["points"][0]["raw"] == 75
+    inspect_storage(root)
 
 
 def test_corrected_normalized_provenance_chain_cannot_be_forged(tmp_path):

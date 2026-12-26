@@ -294,7 +294,9 @@ def seed8(root):
         w.finish(db,a,live,dict(revision=str(parent['revision']),entry_id=entry['id'],current_position='0',weight='40'))
         removed=c.copy_routine(db,a,r,a,'Removed routine')
         retained,_=manual(db,a,removed,'2020-01-05',weight_0='40')
-        d.delete_routine(db,a,removed,approval(db,'routine',removed,a))
+        # The archived source includes a routine already absent at upgrade.
+        db.execute("DELETE FROM routine_exercises WHERE routine_id=?", (removed,))
+        db.execute("DELETE FROM routines WHERE id=? AND person_id=?", (removed,a))
         originals={p['id']:h.original(db,a,p['id']) for p,_ in h.all_completed(db,a)}
         old_audit=h.audit(db,a,first)
     original=(root/'data'/json.loads((root/'config/active.json').read_text())['database']);source=original.read_bytes()

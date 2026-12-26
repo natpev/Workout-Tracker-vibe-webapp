@@ -330,3 +330,13 @@ and legacy migration cases, and the two targeted archive order tests after
 fixing the fixture. Continue removing pre-16 writes and service branches
 while retaining explicit older candidate verification and source fixtures.
 Check CI for this checkpoint before release. No merge or deployment.
+
+### Native deletion checkpoint
+
+Case 19. Deleted pre-16 destructive service branches and obsolete table
+fingerprints. Explicit deletion checks the current schema and the same
+typed, acknowledged, revision-bound review. Mixed sessions and audits are
+projected by the native deletion service. Earlier backups are separately
+restored and upgraded before testing current deletion. 309 focused tests
+passed, with two updater cases outside this run. Next isolate the remaining
+pre-16 write fixtures from the shipped history, workout and catalog APIs.
