@@ -64,9 +64,22 @@ def test_schedule_persistence_log_filters_and_error_details(settings_page):
     page.get_by_label('Backup time',exact=True).fill('14:35')
     page.get_by_label('IANA timezone',exact=True).fill('America/New_York')
     page.get_by_label('Log retention in whole days',exact=True).fill('45')
-    page.get_by_role('button',name='Save settings',exact=True).click();page.reload()
+    # The save redirects back to the same URL. The old document already has
+    # the edited input values, so checking those alone cannot confirm a save.
+    with page.expect_event("load"), page.expect_response(
+        lambda response: response.request.method == "POST"
+        and response.url == base + "/settings"
+    ) as saved:
+        page.get_by_role("button", name="Save settings", exact=True).click()
+    assert saved.value.status == 303
+    expect(page).to_have_url(base + "/settings/administration")
+    expect(page.locator('input[name="days"]')).to_have_attribute("value", "3")
+    page.reload()
     expect(page.get_by_label('Enable automatic backups',exact=True)).to_be_checked()
     expect(page.get_by_label('Frequency in whole days',exact=True)).to_have_value('3')
+    expect(page.get_by_label("Backup time", exact=True)).to_have_value("14:35")
+    expect(page.get_by_label("IANA timezone", exact=True)).to_have_value("America/New_York")
+    expect(page.get_by_label("Log retention in whole days", exact=True)).to_have_value("45")
     try: raise RuntimeError('private csrf_token=hidden /secret/database')
     except RuntimeError as error: d.emit(root,'ERROR','Backup','Synthetic backup error',error=error)
     page.get_by_role('link',name='View logs',exact=True).click()
