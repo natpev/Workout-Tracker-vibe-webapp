@@ -56,8 +56,6 @@ def test_migrated_repetitions_and_corrections_agree_in_all_readers(tmp_path, ver
     with database_session(root, write=True) as db:
 
         def repetitions():
-            charts = h.chart_series(db, owner, {"exercise": exercise})
-            assert not any(chart["kind"] == "reps" for chart in charts)
             row = h.effective(db, owner, identity)[1][0]
             assert row["weight_basis"] == "per_side"
             return row["actual_reps"]
@@ -81,6 +79,9 @@ def test_migrated_repetitions_and_corrections_agree_in_all_readers(tmp_path, ver
         assert h.effective(db,owner,identity)[1][0]["actual_reps"]==[12,12,0]
     migrate_storage(root,16)
     with database_session(root) as db:
+        charts = h.chart_series(db, owner, {"exercise": exercise})
+        assert not any(chart["kind"] == "reps" for chart in charts)
+        assert charts[0]["highest"]["raw"] == 450
         before=h.original(db,owner,identity)[1][0]
         assert [v["actual_reps"] for v in before["sets"]]==[12,10,0]
         assert "12; 12; 0" in wide_csv(db, owner, {}, [exercise])

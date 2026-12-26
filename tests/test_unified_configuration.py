@@ -36,9 +36,9 @@ def test_defaults_copies_and_personal_apply_keep_settings_independent(unified_ro
                 assert db.execute('SELECT basis FROM exercise_weight_basis WHERE exercise_id=?',(exercise,)).fetchone()[0]=='per_side'
 
 
-def test_copy_nonweighted_routine_after_shared_exercise_first_gains_permanent_basis(unified_root):
+def test_copy_nonweighted_routine_after_shared_exercise_first_gains_permanent_basis(current_root):
     """A dormant old configuration can copy after defaults gain Weight, without unlocking basis."""
-    with database_session(unified_root,write=True) as db:
+    with database_session(current_root,write=True) as db:
         a=c.create_person(db,'A');other=c.create_person(db,'B');routine=c.create_routine(db,a,'Repetitions')
         item=c.add_entry(db,a,routine,dict(name='Push-up',capabilities=2,target_sets='2',target_reps='12'))
         exercise=c.entry(db,a,routine,item)['exercise_id']

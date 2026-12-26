@@ -124,8 +124,12 @@ def test_history_audits_previous_two_charts_csv_and_backup_restore(phase11_root)
         with pytest.raises(w.MeasurementError):h.correct(db,a,two,correction_payload(db,a,two,weight_0='',seconds_0='120'))
         assert len(h.audit(db,a,two))==1
         current,_=w.start(db,a,r,'UTC');parent=w.session(db,a,current);entry=w.entries(db,a,current)[0]
+    migrate_storage(root,16)
+    with database_session(root) as db:
+        parent=w.session(db,a,current)
+        entry=w.entries(db,a,current)[0]
         previous,_=w.previous(db,a,parent,entry)
-        assert (previous['actual_weight_tenths_lb'],previous['actual_duration_seconds'])==(309,120)
+        assert (previous['actual_weight_tenths_lb'],previous['sets'][0]['actual_duration_seconds'])==(309,120)
         charts=h.chart_series(db,a,{})
         assert [s['kind'] for s in charts]==['weight','time'] and all(s['combined'] for s in charts)
         assert [p['raw'] for p in charts[0]['points']]==[0,309]
@@ -134,8 +138,6 @@ def test_history_audits_previous_two_charts_csv_and_backup_restore(phase11_root)
         filtered=h.chart_series(db,a,{'from':'2020-01-03'})
         assert filtered[1]['target_label']=='1:30'
         assert not h.chart_series(db,b,{})
-    migrate_storage(root,16)
-    with database_session(root) as db:
         data=list(csv.reader(StringIO(wide_csv(db,a,{},[e]))))
         assert data[0][4:]==["Weighted carry (Per Hand / Side) (Weight + Duration; per-set) — " + label
                               for label in ("Weight (lb)", "Historical Prescription",
@@ -236,14 +238,12 @@ def test_fresh_cli_target8_and_old_backup_refused_after_upgrade(tmp_path,phase9_
 
 def test_native_all_skipped_pairs_and_previous_skip_fallback(phase11_root):
     """Retained NULL pairs do not hide the last successful paired performance."""
+    migrate_storage(phase11_root,9)
     with database_session(phase11_root,write=True) as db:
         a,b,r,e,item=seed(db)
         manual(db,a,r,'2020-01-01',weight_0='20',seconds_0='360',increase_0='1')
         manual(db,a,r,'2020-01-02',confirm_all_skipped='yes')
         session,_=w.start(db,a,r,'UTC');parent=w.session(db,a,session);row=w.entries(db,a,session)[0]
-        previous,last=w.previous(db,a,parent,row)
-        assert previous['actual_weight_tenths_lb'] is None and previous['actual_duration_seconds'] is None
-        assert last['actual_weight_tenths_lb']==200 and last['actual_duration_seconds']==360 and last['increase_next_time']==1
         values=dict(revision='0',entry_id=row['id'],current_position='0')
         with pytest.raises(w.AllSkipped):w.finish(db,a,session,values)
         # The service increments a revision inside this test transaction; a real
@@ -255,6 +255,16 @@ def test_native_all_skipped_pairs_and_previous_skip_fallback(phase11_root):
         from workout_tracker import archive_history
         state=archive_history.value_state(*h.original(db,a,session));state['entries'][0]['actual_weight_tenths_lb']=0
         with pytest.raises(ValueError,match='both'):archive_history.validate_state(*h.original(db,a,session),state)
+
+
+    migrate_storage(phase11_root,16)
+    with database_session(phase11_root,write=True) as db:
+        session,_=w.start(db,a,r,'UTC')
+        parent=w.session(db,a,session)
+        row=w.entries(db,a,session)[0]
+        previous,last=w.previous(db,a,parent,row)
+        assert previous['actual_weight_tenths_lb'] is None and previous['sets'][0]['actual_duration_seconds'] is None
+        assert last['actual_weight_tenths_lb']==200 and last['sets'][0]['actual_duration_seconds']==360 and last['increase_next_time']==1
 
 
 def test_schema8_restore_preserves_damaged_original(phase11_root):
@@ -275,15 +285,15 @@ def test_combined_csv_absent_group_is_blank_and_mode_series_stay_separate(phase1
         manual(db,a,r,'2020-01-01',weight_0='20',seconds_0='360')
         c.update_entry(db,a,r,item,dict(measurement_type='weight',target_sets='3',target_reps='12',weight_meaning='per hand'))
         manual(db,a,r,'2020-01-02',weight_0='25')
-        series=h.chart_series(db,a,{})
-        assert len(series)==2 and all(s['combined'] for s in series)
-        assert [p['raw'] for p in series[0]['points']]==[200,250]
         other=c.create_routine(db,a,'Other')
         row=c.add_entry(db,a,other,dict(name='Unrelated curl',measurement_type='weight',weight_basis='total',target_sets='2',target_reps='15'))
         curl=c.entry(db,a,other,row)['exercise_id']
         manual(db,a,other,'2020-02-01',weight_0='10')
     migrate_storage(phase11_root,16)
     with database_session(phase11_root) as db:
+        series=h.chart_series(db,a,{'exercise':e})
+        assert len(series)==2 and all(s['combined'] for s in series)
+        assert [p['raw'] for p in series[0]['points']]==[200,250]
         data=list(csv.reader(StringIO(wide_csv(db,a,{'from':'2020-02-01'},[e,curl]))))
         # All historical modes of the absent selected ID retain their columns.
         assert len(data[0])==16 and data[1][4:12]==['']*8

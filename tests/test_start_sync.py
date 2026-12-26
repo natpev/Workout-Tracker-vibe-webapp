@@ -31,8 +31,8 @@ def worker(root, person):
         "expired",
     ],
 )
-def test_start_gate(native_root, mode):
-    root = native_root
+def test_start_gate(current_root, mode):
+    root = current_root
     person = connected(root)
     now = g.w.now()
     if mode == "scheduled":
@@ -76,8 +76,8 @@ def test_start_gate(native_root, mode):
         assert transport.call_count == int(mode == "expired")
 
 
-def test_entry_before_network_returns(native_root):
-    root = native_root
+def test_entry_before_network_returns(current_root):
+    root = current_root
     person = connected(root)
     with database_session(root, write=True) as db:
         routine = catalog.create_routine(db, person, "Start")
@@ -123,8 +123,8 @@ def test_entry_before_network_returns(native_root):
         assert private(root, person)["claim"] is None
 
 
-def test_summary_uses_last_local_measurement(native_root):
-    with database_session(native_root, write=True) as db:
+def test_summary_uses_last_local_measurement(current_root):
+    with database_session(current_root, write=True) as db:
         a = catalog.create_person(db, "A")
         b = catalog.create_person(db, "B")
         for person, day, time, amount in [
@@ -147,9 +147,9 @@ def test_summary_uses_last_local_measurement(native_root):
         assert weight("03") == "None"
 
 
-def test_concurrent_start_posts_share_one_draft_and_one_attempt(native_root):
+def test_concurrent_start_posts_share_one_draft_and_one_attempt(current_root):
     """Race two independent CSRF sessions against the same optional transport."""
-    root = native_root
+    root = current_root
     person = connected(root)
     with database_session(root, write=True) as db:
         original_weights = list(map(tuple, db.execute("SELECT * FROM body_weights")))

@@ -127,11 +127,13 @@ def test_schema5_failure_preserves_original_selection(phase4_root,fault):
 
 
 @pytest.mark.parametrize('destination_same',[True,False])
-def test_shared_ids_independent_routines_and_personal_results(library_root,destination_same):
+def test_shared_ids_independent_routines_and_personal_results(native_root,destination_same):
     """Copy never copies results; compatible same-person history crosses routines."""
-    with database_session(library_root,write=True) as db:
+    with database_session(native_root,write=True) as db:
+        from native_workflows import past
+        bench = dict(name='Bench',capabilities=3,weight_basis='per_side',target_sets='3',target_reps='12')
         a,b=c.create_person(db,'A'),c.create_person(db,'B')
-        r=c.create_routine(db,a,'A routine');item=c.add_entry(db,a,r,weight())
+        r=c.create_routine(db,a,'A routine');item=c.add_entry(db,a,r,bench)
         original=c.entry(db,a,r,item);exercise=original['exercise_id']
         assert c.definition(db,b,exercise)['id']==exercise
         destination=a if destination_same else b
@@ -139,15 +141,17 @@ def test_shared_ids_independent_routines_and_personal_results(library_root,desti
         row=db.execute('SELECT * FROM routine_exercises WHERE routine_id=?',(copy,)).fetchone()
         assert copy!=r and row['id']!=item and row['exercise_id']==exercise
         assert db.execute('SELECT count(*) FROM exercises').fetchone()[0]==1
-        other=c.create_routine(db,b,'B routine');c.add_entry(db,b,other,weight(exercise_id=exercise))
-        first,_=manual(db,a,r,'2020-01-01',weight_0='40',increase_0='1')
-        manual(db,b,other,'2020-01-01',weight_0='20')
+        other=c.create_routine(db,b,'B routine');c.add_entry(db,b,other,dict(exercise_id=exercise,use_library_defaults='yes'))
+        form=h.prepare(db,a,r,dict(workout_date='2020-01-01',workout_time=''),'UTC')
+        first=h.complete_historical(db,a,form,dict(weight_0='40',increase_0='1',
+            status_0_0='completed',reps_0_0='12',status_0_1='skipped',status_0_2='skipped'))
+        past(db,b,other,'2020-01-01',(20,[12]*3))
         for who,routine,expected,increase in [(a,r,400,1),(b,other,200,0)]:
             draft,_=w.start(db,who,routine,'UTC');entry=w.entries(db,who,draft)[0]
             prior,_=w.previous(db,who,w.session(db,who,draft),entry)
             assert prior['actual_weight_tenths_lb']==expected and prior['increase_next_time']==increase
             assert [g['highest']['raw'] for g in h.chart_series(db,who,{})]==[expected]
-        c.update_entry(db,destination,copy,row['id'],weight(target_reps='8'))
+        c.update_entry(db,destination,copy,row['id'],dict(bench,target_reps='8'))
         assert c.entry(db,a,r,item)['target_reps']==12
         if destination_same:
             # Existing draft did not reference the copied routine, but the query
@@ -163,11 +167,11 @@ def test_shared_ids_independent_routines_and_personal_results(library_root,desti
         assert h.effective(db,a,first)[1][0]['name']=='Bench'
         with pytest.raises(c.ValidationError): c.update_definition(db,b,exercise,None,'archive')
         with pytest.raises(c.MissingRecord): c.routine(db,b,r)
-        with pytest.raises(c.ValidationError): c.create_definition(db,b,' GLOBAL RENAMED ')
+        with pytest.raises(c.ValidationError): c.create_definition(db,b,' GLOBAL RENAMED ',bench)
         with pytest.raises(c.ValidationError): c.copy_routine(db,a,r,b,' ')
-        # Incompatible meaning/type/unit never inherit these shared measurements.
+        # Incompatible basis/capability/unit never inherit these shared measurements.
         current=w.active(db,a);entry=dict(w.entries(db,a,current['id'])[0])
-        for changes in ({'weight_meaning':'total barbell'},{'measurement_type':'time','unit':None},{'unit':'kg'}):
+        for changes in ({'weight_basis':'total'},{'capabilities':4,'unit':None},{'unit':'kg'}):
             assert w.previous(db,a,current,{**entry,**changes})==(None,None)
 
 

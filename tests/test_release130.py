@@ -185,7 +185,7 @@ def test_failed_candidate_and_provenance_damage(tmp_path):
 def test_charts_and_compact_previous(tmp_path):
     root = tmp_path / "a"
     person, _, routine, ids, _ = legacy(root)
-    migrate_storage(root, 15)
+    migrate_storage(root, 16)
     with database_session(root, write=True) as db:
         assert (
             w.latest_measurement(h.effective(db, person, ids[0])[1][0])
@@ -210,7 +210,7 @@ def test_charts_and_compact_previous(tmp_path):
         assert [p["raw"] for p in row["points"]] == [600, 700, 750]
         plank = next(x for x in charts if x["name"] == "Plank")
         assert [p["raw"] for p in plank["points"]] == [60, 62]
-        assert "Set 1" not in plank["points"][0]["label"]
+        assert plank["points"][0]["label"] == "Set 1: 1:00"
         assert "Set 1" in plank["points"][-1]["label"]
     inspect_storage(root)
 
@@ -288,12 +288,6 @@ def test_preexisting_audit_new_duration_correction_and_deletion(tmp_path):
             h.correct(db, person, ids[0], values)
         values["seconds_1_1"] = "75"
         h.correct(db, person, ids[0], values)
-        plank = next(
-            chart
-            for chart in h.chart_series(db, person, {})
-            if chart["name"] == "Plank"
-        )
-        assert plank["points"][0]["raw"] == 75
         assert h.original(db, person, ids[0])[1][1]["actual_duration_seconds"] == 60
         from workout_tracker import deletions as d
 
@@ -307,6 +301,14 @@ def test_preexisting_audit_new_duration_correction_and_deletion(tmp_path):
         )
         h.validate_chain(db, person, ids[0])
     inspect_storage(root)
+    migrate_storage(root, 16)
+    with database_session(root) as db:
+        plank = next(
+            chart
+            for chart in h.chart_series(db, person, {})
+            if chart["name"] == "Plank"
+        )
+        assert plank["points"][0]["raw"] == 75
 
 
 def test_corrected_normalized_provenance_chain_cannot_be_forged(tmp_path):
@@ -332,8 +334,8 @@ def test_corrected_normalized_provenance_chain_cannot_be_forged(tmp_path):
         inspect_storage(root)
 
 
-def test_semantics_and_longest_sets_are_independent_of_capabilities(root110):
-    with database_session(root110, write=True) as db:
+def test_semantics_and_longest_sets_are_independent_of_capabilities(native_root):
+    with database_session(native_root, write=True) as db:
         from test_release110 import setup
 
         person, routine, exercise = setup(db, caps=7)
@@ -613,14 +615,18 @@ def test_materialized_result_corruption_cannot_authorize_a_correction(tmp_path):
         )
 
 
-def test_compact_previous_performance_accepts_older_sqlite_rows():
-    """Retained schema-3 readers return Row rather than the modern dictionary."""
-    import sqlite3
+def test_compact_previous_performance_from_older_sqlite_row(tmp_path):
+    """A weight-only SQLite snapshot gains native sets only during migration."""
     from workout_tracker.workouts import latest_measurement
 
-    with sqlite3.connect(":memory:") as db:
-        db.row_factory = sqlite3.Row
-        row = db.execute(
-            "SELECT 409 AS actual_weight_tenths_lb, NULL AS actual_duration_seconds"
-        ).fetchone()
-        assert latest_measurement(row) == "40.9 lbs"
+    root = tmp_path / "old-weight"
+    person, _, routine, _, _ = legacy(root)
+    with database_session(root, write=True) as db:
+        from test_history import manual
+        identity, _ = manual(db, person, routine, "2020-10-01", weight_0="40.9",
+                             reps_0_0="12", reps_0_1="10", reps_0_2="0")
+    migrate_storage(root, 16)
+    with database_session(root) as db:
+        row = h.effective(db, person, identity)[1][0]
+        assert latest_measurement(row) == "40.9 lbs - Reps: 12-10-0"
+        assert latest_measurement(dict(row, capabilities=1)) == "40.9 lbs"

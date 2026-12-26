@@ -1,42 +1,34 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
 """One weight or duration point per compatible exercise occurrence.
 
-Capability/version differences do not split an axis. Meaning comparisons trim
-whitespace and case only. Original metadata is never rewritten.
+A time point is the longest completed native set. Skipped sets stay off
+the numerical axis. Each exercise occurrence remains separately accessible.
 """
 
 from datetime import date
-from .measurements import LEGACY
-
-
-def meaning(value):
-    """Normalize harmless display differences without inventing equivalences."""
-    return " ".join((value or "").split()).casefold()
 
 
 def append_series(groups, parent, row):
-    """Keep genuine overall durations, otherwise choose the longest completed set."""
+    """Group by saved identity, unit, permanent basis and measurement axis."""
     from .history import _day_fraction
 
-    caps = row.get("capabilities") or LEGACY[row["measurement_type"]]
+    caps = row["capabilities"]
     for bit, axis in ((1, "weight"), (4, "time")):
         if not caps & bit:
             continue
         key = (
             row["exercise_id"],
             row["unit"],
-            meaning(row.get("weight_meaning", "")),
-            row.get("weight_basis", "not_configured"),
+            row["weight_basis"],
             axis,
         )
         series = groups.setdefault(
             key,
             dict(
                 name=row["name"],
-                weight_basis=row.get("weight_basis", "not_configured"),
+                weight_basis=row["weight_basis"],
                 kind=axis,
                 combined=False,
-                meaning=row.get("weight_meaning", ""),
                 exercise_id=row["exercise_id"],
                 points=[],
                 records=[],
@@ -49,13 +41,6 @@ def append_series(groups, parent, row):
         index = None
         if bit == 1:
             value = row["actual_weight_tenths_lb"]
-        elif (
-            row.get("prefer_legacy_duration", True)
-            and row.get("legacy_duration_seconds") is not None
-        ):
-            value = row["legacy_duration_seconds"]
-        elif row.get("capabilities") is None:
-            value = row["actual_duration_seconds"]
         else:
             completed = [
                 (i, s["actual_duration_seconds"])
@@ -67,7 +52,7 @@ def append_series(groups, parent, row):
                 max(completed, key=lambda pair: pair[1]) if completed else (None, None)
             )
         if value is None:
-            skipped = row.get("capabilities") is None or all(
+            skipped = all(
                 s["status"] == "skipped" for s in row["sets"]
             )
             label = "Skipped" if skipped else "Not recorded"

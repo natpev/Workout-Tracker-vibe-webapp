@@ -11,29 +11,17 @@ from fractions import Fraction
 
 
 def entry_total(row):
-    """Return estimated pounds as an exact Fraction using captured prescriptions."""
-    if row.get('capabilities') is not None:
-        caps=row['capabilities'];weight=row['actual_weight_tenths_lb']
-        if not caps&1 or weight is None:return Fraction(0)
-        if row['weight_basis'] not in ('total','per_side'):raise ValueError('Missing permanent Weight Basis.')
-        completed=[r for r in row['sets'] if r['status']=='completed']
-        count=sum(r['actual_reps'] for r in completed) if caps&2 else len(completed)
-        return Fraction(weight*count*(2 if row['weight_basis']=='per_side' else 1),10)
-    weight = row['actual_weight_tenths_lb']
-    kind = row['measurement_type']
-    if kind == 'time' or weight is None:
+    """Sum completed results at the captured weight and permanent basis."""
+    caps = row["capabilities"]
+    weight = row["actual_weight_tenths_lb"]
+    if not caps & 1 or weight is None:
         return Fraction(0)
-    basis = row['weight_basis']
-    if basis not in ('total', 'per_side'):
-        raise ValueError('Weight Basis must be classified using Update 1 first.')
-    if kind == 'weight_duration':
-        repetitions = row['target_sets']
-    else:
-        actual = row.get('actual_reps')
-        if actual is None and row.get('reps_required',0):
-            raise ValueError('Actual repetitions are required for this workout.')
-        repetitions = sum(actual) if actual is not None else row['target_sets'] * row['target_reps']
-    return Fraction(weight * repetitions * (2 if basis == 'per_side' else 1), 10)
+    basis = row["weight_basis"]
+    if basis not in ("total", "per_side"):
+        raise ValueError("Missing permanent Weight Basis.")
+    completed = (item for item in row["sets"] if item["status"] == "completed")
+    count = sum(item["actual_reps"] if caps & 2 else 1 for item in completed)
+    return Fraction(weight * count * (2 if basis == "per_side" else 1), 10)
 
 
 def workout_total(rows):

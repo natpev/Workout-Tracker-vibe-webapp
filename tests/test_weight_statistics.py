@@ -10,9 +10,20 @@ from workout_tracker import weight_statistics as stats
 
 
 def entry(**changes):
-    """Make one captured legacy prescription, independent of Library defaults."""
-    return dict(dict(actual_weight_tenths_lb=400, measurement_type='weight',
-                     target_sets=3, target_reps=12, weight_basis='per_side'), **changes)
+    """Build native completed or skipped sets with independent target fields."""
+    reps = changes.pop("actual_reps", [12, 12, 12])
+    row = dict(dict(actual_weight_tenths_lb=400, capabilities=3,
+                    target_sets=3, target_reps=12, weight_basis='per_side'), **changes)
+    if not row["capabilities"] & 1:
+        row["actual_weight_tenths_lb"] = None
+    skipped = row["capabilities"] & 1 and row["actual_weight_tenths_lb"] is None
+    row["sets"] = [
+        dict(status="skipped" if skipped else "completed",
+             actual_reps=rep if row["capabilities"] & 2 and not skipped else None,
+             actual_duration_seconds=45 if row["capabilities"] & 4 and not skipped else None)
+        for rep in reps
+    ]
+    return row
 
 
 @pytest.mark.parametrize('changes,expected', [
@@ -23,10 +34,10 @@ def entry(**changes):
     ({'actual_reps': [0, 0, 0]}, 0),
     ({'actual_weight_tenths_lb': 0}, 0),
     ({'actual_weight_tenths_lb': None}, 0),
-    ({'measurement_type': 'time', 'weight_basis': 'not_configured'}, 0),
-    ({'measurement_type': 'weight_duration', 'target_reps': None}, 240),
-    ({'measurement_type': 'weight_duration', 'weight_basis': 'total'}, 120),
-    ({'actual_weight_tenths_lb': 1, 'target_sets': 1, 'target_reps': 1}, Fraction(1, 5)),
+    ({'capabilities': 4, 'weight_basis': 'not_configured'}, 0),
+    ({'capabilities': 5, 'target_reps': None}, 240),
+    ({'capabilities': 5, 'weight_basis': 'total'}, 120),
+    ({'actual_weight_tenths_lb': 1, 'target_sets': 1, 'target_reps': 1, 'actual_reps': [1]}, Fraction(1, 5)),
 ])
 def test_snapshot_totals(changes, expected):
     assert stats.entry_total(entry(**changes)) == expected
@@ -90,7 +101,7 @@ def test_exact_accumulation_and_effective_corrected_weight():
 
 
 def test_unknown_basis_refuses_to_guess():
-    with pytest.raises(ValueError, match='Update 1'):
+    with pytest.raises(ValueError, match='permanent Weight Basis'):
         stats.entry_total(entry(weight_basis='not_configured'))
 
 

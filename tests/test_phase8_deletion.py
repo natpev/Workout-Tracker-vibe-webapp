@@ -74,34 +74,38 @@ def test_migration6_failure_retains_schema5(phase4_root,fault):
     assert inspect_storage(root)['schema_version']==5
 
 
-def test_global_delete_projects_corrections_preserves_others_and_releases_name(phase8_root):
+def test_global_delete_projects_corrections_preserves_others_and_releases_name(native_root):
     """One identity disappears for both people, while every unrelated value remains."""
-    root=phase8_root
+    root=native_root
     with database_session(root,write=True) as db:
-        a,b,r,other,e=household(db)
+        from native_workflows import mixed, past, correction
+        a,b,r,item=mixed(db)
+        other=c.copy_routine(db,a,r,b,'B routine')
+        e=c.entry(db,a,r,item)['exercise_id']
+        bench = dict(capabilities=3,target_sets='3',target_reps='12',weight_basis='per_side')
         ids=[]
         for person,routine in ((a,r),(b,other)):
-            identity,_=manual(db,person,routine,'2020-01-01',weight_0='40',minutes_1='0',seconds_1='45')
-            h.correct(db,person,identity,correction_payload(db,person,identity,weight_0='42.56',minutes_1='1',seconds_1='5'))
+            identity=past(db,person,routine,'2020-01-01',(40,[12]*3),(None,[45]*3))
+            h.correct(db,person,identity,correction(db,person,identity,weight_0='42.56',minutes_1_0='1',seconds_1_0='5'))
             ids.append((person,identity))
         preview=d.impact(db,'exercise',e,a)
         assert (preview['people'],preview['routines'],preview['entries'])==(2,2,2)
-        stale=correction_payload(db,a,ids[0][1],weight_0='80')
+        stale=correction(db,a,ids[0][1],weight_0='80')
         d.delete_exercise(db,a,e,approval(db,'exercise',e,a))
         assert db.execute('SELECT 1 FROM exercises WHERE id=?',(e,)).fetchone() is None
         for person,identity in ids:
             parent,rows=h.effective(db,person,identity)
             assert len(rows)==1 and rows[0]['name']=='Plank' and rows[0]['position']==0
-            assert rows[0]['actual_duration_seconds']==65 and rows[0]['actual_weight_tenths_lb'] is None
+            assert rows[0]['sets'][0]['actual_duration_seconds']==65 and rows[0]['actual_weight_tenths_lb'] is None
             assert len(h.audit(db,person,identity))==2
             assert all(len(audit['before']['entries'])==len(audit['after']['entries'])==1 for audit in h.audit(db,person,identity))
             assert all(group['exercise_id']!=e for group in h.chart_series(db,person,{}))
         with pytest.raises(w.RevisionConflict):h.correct(db,a,ids[0][1],stale)
-        fresh=c.create_definition(db,a,'Bench');assert fresh!=e
+        fresh=c.create_definition(db,a,'Bench',bench);assert fresh!=e
         draft,_=w.start(db,a,r,'UTC')
         assert all(row['exercise_id']!=e for row in w.entries(db,a,draft))
         assert db.execute('PRAGMA foreign_key_check').fetchall()==[]
-    logical_check(selected(root),6)
+    logical_check(selected(root),16)
 
 
 def test_routine_hard_delete_preserves_completed_native_and_historical_workouts(phase8_root):
@@ -187,18 +191,22 @@ def test_schema6_backup_restore_and_removed_data_in_old_backups(phase8_root):
     logical_check(selected(root),6)
 
 
-def test_native_global_delete_order_skips_and_previous_reference(phase8_root):
+def test_native_global_delete_order_skips_and_previous_reference(native_root):
     """Native completed snapshots reconcile counts while retaining zero and skipped rows."""
-    with database_session(phase8_root,write=True) as db:
-        a,b,r,other,e=household(db)
+    with database_session(native_root,write=True) as db:
+        from native_workflows import mixed, past, correction
+        a,b,r,item=mixed(db)
+        other=c.copy_routine(db,a,r,b,'B routine')
+        e=c.entry(db,a,r,item)['exercise_id']
+        bench = dict(capabilities=3,target_sets='3',target_reps='12',weight_basis='per_side')
         native,_=w.start(db,a,r,'UTC');entry=w.entries(db,a,native)[0]
-        w.finish(db,a,native,dict(revision='0',entry_id=entry['id'],current_position='0',weight='0'))
+        w.finish(db,a,native,dict(revision='0',entry_id=entry['id'],current_position='0',weight='0',automatic_sets='yes',reps_0='12'))
         d.delete_exercise(db,a,e,approval(db,'exercise',e,a))
         parent,rows=h.effective(db,a,native)
         assert parent['entry_count']==1 and rows[0]['name']=='Plank' and rows[0]['position']==0
-        assert rows[0]['actual_duration_seconds'] is None
+        assert rows[0]['sets'][0]['actual_duration_seconds'] is None
         assert h.chart_series(db,a,{})[0]['points']==[]
-        fresh=c.create_definition(db,a,'Bench');c.add_entry(db,a,r,weight(exercise_id=fresh))
+        fresh=c.create_definition(db,a,'Bench',bench);c.add_entry(db,a,r,dict(exercise_id=fresh,use_library_defaults='yes'))
         draft,_=w.start(db,a,r,'UTC');new=w.entries(db,a,draft)[1]
         assert w.previous(db,a,w.session(db,a,draft),new)==(None,None)
 

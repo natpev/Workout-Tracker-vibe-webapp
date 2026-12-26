@@ -17,7 +17,8 @@ from workout_tracker.storage import initialize_storage,database_session,inspect_
 from workout_tracker.migrations import migrate_storage
 from workout_tracker.defaults_views import save
 from workout_tracker.maintenance import backup,restore
-from workout_tracker.weight_statistics import summary,workout_total
+from workout_tracker.weight_statistics import workout_total
+from native_workflows import source_lifting_total
 from test_basis import basis_data
 from test_phase8_deletion import token,approval
 
@@ -66,7 +67,7 @@ def test_baseline_upgrade_preserves_every_cell_audit_draft_and_total(basis_data)
     with database_session(root) as db:
         before={name:[tuple(row) for row in db.execute(f'SELECT * FROM {name} ORDER BY 1')] for name, in db.execute("SELECT name FROM sqlite_schema WHERE type='table' AND substr(name,1,7)!='sqlite_'")}
         columns={name:','.join('"'+r[1]+'"' for r in db.execute(f'PRAGMA table_info({name})')) for name in before}
-        totals={person:summary(h.all_completed(db,person)) for person in (x['a'],x['other'])}
+        totals={person:source_lifting_total(h.all_completed(db,person)) for person in (x['a'],x['other'])}
     original=root/'data'/json.loads((root/'config/active.json').read_text())['database'];data=original.read_bytes()
     migrate_storage(root,11)
     assert original.read_bytes()==data
@@ -75,10 +76,16 @@ def test_baseline_upgrade_preserves_every_cell_audit_draft_and_total(basis_data)
             current=[tuple(row) for row in db.execute(f'SELECT {columns[name]} FROM {name} ORDER BY 1')]
             if name=='schema_migrations':current=[row for row in current if row[0]<=10]
             assert current==old,name
-        assert {person:summary(h.all_completed(db,person)) for person in totals}==totals
+        assert {person:source_lifting_total(h.all_completed(db,person)) for person in totals}==totals
         active=w.active(db,x['a']);assert active
         assert w.entries(db,x['a'],active['id'])[0]['actual_weight_tenths_lb']==410
         assert h.effective(db,x['a'],x['first'])[1][0]['actual_weight_tenths_lb']==250
+
+
+    migrate_storage(root, 16)
+    with database_session(root) as db:
+        for person, expected in totals.items():
+            assert sum(workout_total(rows) for _, rows in h.all_completed(db,person)) == expected
 
 
 @pytest.mark.parametrize('stage',['upgrade','preservation','logical','activation','post_activation'])
@@ -277,6 +284,8 @@ def test_progress_sorting_all_time_zero_skips_and_people(ui_data):
     x=ui_data
     with database_session(x['root'],write=True) as db:
         record(db,x,weight_0='0')
+    migrate_storage(x['root'],16)
+    with database_session(x['root']) as db:
         completed=h.all_completed(db,x['a']);rows,names,recorded=ordering(db,x['a'],completed)
         assert list(names)[0]==x['e'] and x['e'] in recorded and x['ids']['beta'] not in recorded
         assert [row['name'] for row in rows][1:]==['Alpha','beta','Duration','zebra']
@@ -377,7 +386,9 @@ def test_old_conversion_audit_then_schema11_repetition_correction(basis_data):
         assert effective[0]['actual_weight_tenths_lb']==250 and effective[0]['actual_reps']==actual
         assert h.original(db,x['a'],x['first'])==original
         assert [tuple(row) for row in db.execute('SELECT * FROM workout_corrections WHERE workout_id=? ORDER BY revision',(x['first'],))][:-1]==prior
-        assert workout_total(effective)==250*sum(actual)*2/10
+    migrate_storage(x['root'],16)
+    with database_session(x['root']) as db:
+        assert workout_total(h.effective(db,x['a'],x['first'])[1])==250*sum(actual)*2/10
 
 
 def test_failed_personal_apply_rolls_back_global_type_and_all_settings(ui_data):

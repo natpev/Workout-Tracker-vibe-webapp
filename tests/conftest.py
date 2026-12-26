@@ -63,3 +63,14 @@ def native_root(tmp_path):
     initialize_storage(root)
     migrate_storage(root, 16)
     return root
+
+
+@pytest.fixture(params=[13, 16], ids=["upgraded-from-13", "fresh-current"])
+def current_root(tmp_path, request):
+    """Exercise both an explicit older installation upgrade and new storage."""
+    root = tmp_path / "current"
+    initialize_storage(root)
+    if request.param == 13:
+        migrate_storage(root, 13)
+    migrate_storage(root, 16)
+    return root

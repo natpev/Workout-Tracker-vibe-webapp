@@ -306,3 +306,27 @@ updater disk reserve and reported 38 failures, all in updater scenarios.
 Rerun after clearing disposable pytest output. Continue with native chart,
 catalog, workout, history and deletion services and older fixture builders.
 No merge or production access.
+
+### Native Progress and previous-performance checkpoint
+
+After cleanup all 87 updater and related checks passed locally with the
+disk guard enabled. Run 51960597684 for 7a50ce3 passed backend (996) and
+Docker (37). The new fixture below restores the two installation paths
+for tests that previously served schemas 13 and 16 directly.
+
+Case 19 in progress. Removed old live/manual union and correction replay
+from pagination, chart labels, empty chart choices, previous-performance
+lookup, display helpers, routine ordering and lifting totals. Previous lookup
+selects at most two workouts for full loading across any number of skips.
+Body weight and Garmin HTTP checks now run against both a direct install
+and an explicit schema 13 upgrade. Added a pre-conversion lifting oracle
+in tests and compare the native result after migration. The schema 3 timer
+test explicitly configures its independent schema 7 preset before upgrading
+to avoid guessing a basis. The original migration guard rejected the
+unconfigured synthetic preset as expected.
+
+Local overlapping checks passed for 212 history/workout cases, 202 lifting
+and legacy migration cases, and the two targeted archive order tests after
+fixing the fixture. Continue removing pre-16 writes and service branches
+while retaining explicit older candidate verification and source fixtures.
+Check CI for this checkpoint before release. No merge or deployment.

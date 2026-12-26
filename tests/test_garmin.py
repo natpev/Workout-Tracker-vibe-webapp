@@ -47,25 +47,25 @@ def response(path, auth, **kwargs):
 
 
 def test_independent_credentials_sync_idempotency_multiple_readings_and_secrecy(
-    native_root,
+    current_root,
 ):
     """Person-specific timestamp IDs never merge Manual readings or leak saved secrets."""
-    with database_session(native_root, write=True) as db:
+    with database_session(current_root, write=True) as db:
         a = c.create_person(db, "A")
         other = c.create_person(db, "B")
         b.manual(db, a, dict(date="2020-01-01", time="08:00", weight="220"), "UTC")
     with patch.object(g, "request", side_effect=response):
-        g.connect(native_root, a, "synthetic-a")
-        g.connect(native_root, other, "synthetic-b")
-        assert g.sync(native_root, a, "UTC") == 2
-        assert g.sync(native_root, a, "UTC") == 0
-        with database_session(native_root) as db:
+        g.connect(current_root, a, "synthetic-a")
+        g.connect(current_root, other, "synthetic-b")
+        assert g.sync(current_root, a, "UTC") == 2
+        assert g.sync(current_root, a, "UTC") == 0
+        with database_session(current_root) as db:
             assert len(b.records(db, a, "UTC")) == 3 and not b.records(db, other, "UTC")
-        assert g.sync(native_root, other, "UTC") == 2
-    private = native_root / "config" / g.STATE_FILE
+        assert g.sync(current_root, other, "UTC") == 2
+    private = current_root / "config" / g.STATE_FILE
     assert private.stat().st_mode & 0o777 == 0o600
-    assert "synthetic-a" not in json.dumps(g.public(native_root, a))
-    app = create_app({"TESTING": True, "WORKOUT_DATA_ROOT": native_root})
+    assert "synthetic-a" not in json.dumps(g.public(current_root, a))
+    app = create_app({"TESTING": True, "WORKOUT_DATA_ROOT": current_root})
     for url in (f"/people/{a}/garmin", f"/people/{a}/weight"):
         page = app.test_client().get(url)
         assert (
@@ -73,12 +73,12 @@ def test_independent_credentials_sync_idempotency_multiple_readings_and_secrecy(
             and b"synthetic-a" not in page.data
             and token().encode() not in page.data
         )
-    g.disconnect(native_root, a)
+    g.disconnect(current_root, a)
     assert (
-        not g.public(native_root, a)["connected"]
-        and g.public(native_root, other)["connected"]
+        not g.public(current_root, a)["connected"]
+        and g.public(current_root, other)["connected"]
     )
-    with database_session(native_root) as db:
+    with database_session(current_root) as db:
         assert len(b.records(db, a, "UTC")) == 3
 
 

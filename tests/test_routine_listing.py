@@ -14,6 +14,7 @@ import pytest
 from workout_tracker import APP_VERSION, create_app, catalog as c, history as h, workouts as w
 from workout_tracker.routine_listing import selectable_routines
 from workout_tracker.storage import database_session
+from workout_tracker.migrations import migrate_storage
 from native_workflows import correction as correction_payload
 from test_phase8_deletion import approval
 from workout_tracker import deletions
@@ -156,25 +157,35 @@ def test_deleted_and_archived_routines_never_appear(native_root):
         assert h.effective(db, person, saved)[0]['routine_deleted']
 
 
-def test_retained_schema2_lists_alphabetically_without_new_tables(phase2_root):
-    """Old management-only installations stay readable and are never migrated."""
+def test_retained_schema2_lists_alphabetically_after_upgrade(phase2_root):
+    """An explicit upgrade preserves routine identities and never-completed order."""
     with database_session(phase2_root, write=True) as db:
         person = c.create_person(db, 'Person')
         z = c.create_routine(db, person, 'Z')
         a = c.create_routine(db, person, 'a')
+    migrate_storage(phase2_root,16)
+    with database_session(phase2_root) as db:
         before = '\n'.join(db.iterdump())
         assert order(db, person) == [a, z] and '\n'.join(db.iterdump()) == before
 
 
-def test_retained_schema3_counts_live_completion_without_history_tables(phase3_root):
-    """The schema-3 fallback reads completed sessions, not missing historical tables."""
+def test_retained_schema3_counts_live_completion_after_upgrade(phase3_root):
+    """Time-only storage upgrades without a guessed Weight Basis."""
     with database_session(phase3_root, write=True) as db:
         person = c.create_person(db, 'Person')
         a, z = [c.create_routine(db, person, name) for name in ("A","Z")]
-        c.add_entry(db,person,z,dict(name="Fixture exercise",measurement_type="weight",target_sets="3",target_reps="12"))
+        c.add_entry(db,person,z,dict(name="Fixture exercise",measurement_type="time",target_sets="3",seconds="45"))
         identity, _ = w.start(db, person, z, 'UTC')
         row = w.entries(db, person, identity)[0]
-        w.finish(db, person, identity, dict(revision='0', entry_id=row['id'], current_position='0', weight='0'))
+        w.finish(db, person, identity, dict(revision='0', entry_id=row['id'], current_position='0', seconds='45'))
+    # Schema 7 introduced an independent weight preset even for timers.
+    # Explicitly configure the synthetic timer before upgrading further.
+    migrate_storage(phase3_root, 7)
+    with database_session(phase3_root, write=True) as db:
+        c.update_defaults(db, person, row["exercise_id"],
+                          dict(measurement_type="time", target_sets="3", seconds="45"))
+    migrate_storage(phase3_root,16)
+    with database_session(phase3_root) as db:
         before = '\n'.join(db.iterdump())
         assert order(db, person) == [z, a] and '\n'.join(db.iterdump()) == before
 

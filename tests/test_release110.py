@@ -499,7 +499,12 @@ def test_previous_performance_survives_multiple_skips_across_routines_and_correc
         sid, _ = w.start(db, person, copied, "UTC")
         parent = w.session(db, person, sid)
         entry = w.entries(db, person, sid)[0]
-        previous, performed = w.previous(db, person, parent, entry)
+        # Even with multiple skips, only the latest and last performed
+        # sessions should be hydrated, never every intervening workout.
+        from unittest.mock import patch
+        with patch.object(h, "effective", wraps=h.effective) as load:
+            previous, performed = w.previous(db, person, parent, entry)
+            assert load.call_count == 2
         assert w.performance_status(previous) == "Skipped"
         assert (
             performed["actual_weight_tenths_lb"] == 425

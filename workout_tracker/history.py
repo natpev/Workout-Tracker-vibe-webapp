@@ -156,7 +156,6 @@ def listing(db, person_id, values, *, completed=None):
 
 def choices(db, person_id):
     """Include retained snapshots, even when the original routine was deleted."""
-    schema4(db)
     c.person(db, person_id, archived=True)
     return history_index.choices(db, person_id)
 
@@ -165,16 +164,13 @@ def page(db, person_id, values, number):
     """Load at most one page of effective results, with one extra ID for Next."""
     from .pagination import PAGE_SIZE
 
-    schema4(db)
     c.person(db, person_id, archived=True)
     start, end, routine, exercise = filters(values)
     ids = list(history_index.ordered_ids(
         db, person_id, start=start, end=end, routine=routine, exercise=exercise,
         limit=PAGE_SIZE + 1, offset=(number - 1) * PAGE_SIZE,
     ))
-    if canonical(db):
-        return native.read(db,person_id,page_ids=ids[:PAGE_SIZE]), len(ids)>PAGE_SIZE
-    return [effective(db, person_id, identity) for identity in ids[:PAGE_SIZE]], len(ids) > PAGE_SIZE
+    return native.read(db, person_id, page_ids=ids[:PAGE_SIZE]), len(ids) > PAGE_SIZE
 
 
 def find_completed(completed, identity):
@@ -186,7 +182,7 @@ def find_completed(completed, identity):
 
 
 def chart_series(db, person_id, values, *, completed=None):
-    """Prepare separate series per permanent ID/type/unit/meaning, including zero.
+    """Prepare separate series per permanent ID, axis, unit and basis, including zero.
 
     NULL rows are retained as skipped table records and excluded from numerical
     points and maxima. Target sets never multiply actual performance.
@@ -398,44 +394,18 @@ def correct(db, person_id, identity, values):
 
 
 def previous_comparable(db, person_id, parent, entry):
-    """Use effective chronology for backdated/corrected reference performance."""
-    local=datetime.fromisoformat(parent['started_at']).astimezone(ZoneInfo(parent['timezone']))
-    cutoff=(parent['workout_date'],local.strftime('%H:%M:%S'))
-    last = None
-    for identity in history_index.ordered_ids(db, person_id, exercise=entry['exercise_id']):
-        if identity == parent['id']:
-            continue
-        workout, rows = effective(db, person_id, identity)
-        if workout['occurred_at']:
-            if datetime.fromisoformat(workout['occurred_at']) >= datetime.fromisoformat(parent['started_at']):
-                continue
-        elif (workout['workout_date'], '') >= cutoff:
-            continue
-        for row in reversed(rows):
-            if not _compatible(row, entry):
-                continue
-            match = dict(row, workout_date=workout['workout_date'])
-            if last is None:
-                last = match
-            if w.count_performed([row]):
-                return last, match
-    return last, None
+    """Retain distinct last-session and last-performed results across skips."""
+    latest, performed = history_index.previous_ids(db, person_id, parent, entry)
+    loaded = {}
 
+    def occurrence(key):
+        if key is None:
+            return None
+        session_id, entry_id = key
+        if session_id not in loaded:
+            loaded[session_id] = effective(db, person_id, session_id)
+        workout, rows = loaded[session_id]
+        row = next(row for row in rows if row["id"] == entry_id)
+        return dict(row, workout_date=workout["workout_date"])
 
-def _compatible(row, entry):
-    """Match by permanent identity, captured capabilities and weight convention."""
-    from .measurements import LEGACY
-
-    entry = dict(entry)
-    if any(row[key] != entry[key] for key in ('exercise_id', 'unit')):
-        return False
-    caps = row.get('capabilities') or LEGACY.get(row['measurement_type'])
-    if caps != (entry.get('capabilities') or LEGACY.get(entry['measurement_type'])):
-        return False
-    # A dormant assigned basis has no meaning for reps/duration-only results.
-    if not caps & 1:
-        return True
-    basis = row.get('weight_basis', 'not_configured')
-    if basis != entry.get('weight_basis', 'not_configured'):
-        return False
-    return basis != 'not_configured' or row['weight_meaning'] == entry['weight_meaning']
+    return occurrence(latest), occurrence(performed)

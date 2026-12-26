@@ -15,6 +15,7 @@ import pytest
 from workout_tracker.storage import database_session, inspect_storage
 from workout_tracker import history as h, weight_statistics as stats, workouts as w
 from test_basis import basis_data
+from native_workflows import source_lifting_total
 from test_container import docker
 
 pytestmark = pytest.mark.skipif(
@@ -296,7 +297,7 @@ def test_schema12_real_cli_upgrade_preserves_legacy_history_drafts_icons_and_aud
     original = source.read_bytes()
     with database_session(root) as db:
         before = h.all_completed(db, x["a"])
-        total = sum(stats.workout_total(rows) for _, rows in before)
+        total = source_lifting_total(before)
         draft = w.active(db, x["a"])
         draft_rows = w.entries(db, x["a"], draft["id"])
         audit = [
@@ -332,7 +333,7 @@ def test_schema12_real_cli_upgrade_preserves_legacy_history_drafts_icons_and_aud
             (p, [{k: v for k, v in row.items() if k != "capabilities"} for row in rows])
             for p, rows in after
         ] == before
-        assert sum(stats.workout_total(rows) for _, rows in after) == total
+        assert source_lifting_total(after) == total
         assert [
             tuple(r)
             for r in db.execute("SELECT * FROM workout_corrections ORDER BY id")
@@ -344,3 +345,8 @@ def test_schema12_real_cli_upgrade_preserves_legacy_history_drafts_icons_and_aud
         assert db.execute("SELECT count(*) FROM exercise_icons").fetchone()[0] == 1
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
     assert preferences.colors(root)[x["a"]] == "purple"
+    migrate_storage(root, 16)
+    with database_session(root) as db:
+        converted = h.all_completed(db, x["a"])
+        assert sum(stats.workout_total(rows) for _, rows in converted) == total
+    assert source.read_bytes() == original

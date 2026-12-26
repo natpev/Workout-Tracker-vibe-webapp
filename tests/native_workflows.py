@@ -91,3 +91,24 @@ def mixed_statuses(skipped=False):
         for i in range(2)
         for j in range(3)
     }
+
+
+def source_lifting_total(workouts):
+    """Independent expected pounds from classified pre-set synthetic records."""
+    from fractions import Fraction
+
+    tenths = 0
+    for _, rows in workouts:
+        for row in rows:
+            weight = row["actual_weight_tenths_lb"]
+            if weight is None:
+                continue
+            factor = {"total": 1, "per_side": 2}[row["weight_basis"]]
+            if row["measurement_type"] == "weight_duration":
+                count = row["target_sets"]
+            elif row.get("actual_reps") is not None:
+                count = sum(row["actual_reps"])
+            else:
+                count = row["target_reps"] * row["target_sets"]
+            tenths += weight * factor * count
+    return Fraction(tenths, 10)

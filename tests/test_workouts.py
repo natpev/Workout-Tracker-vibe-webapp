@@ -145,21 +145,22 @@ def test_all_skipped_confirmation_and_discard_retain_rows(phase3_root):
         assert all(row['actual_weight_tenths_lb'] is None and row['actual_duration_seconds'] is None for row in w.entries(db,a,next_id))
 
 
-def test_previous_matching_skip_and_increase_no_prefill(phase3_root):
+def test_previous_matching_skip_and_increase_no_prefill(native_root):
     """Reference lookups isolate owner/type and retain last performed after a skip."""
-    with database_session(phase3_root,write=True) as db:
-        a,_,r,_=seed(db)
+    from native_workflows import mixed
+    with database_session(native_root,write=True) as db:
+        a,_,r,_=mixed(db)
         first,_=w.start(db,a,r,'UTC')
-        payload=data(db,a,first);payload.update(weight='40.99',increase='1')
+        payload=data(db,a,first);payload.update(automatic_sets='yes',reps_0='12',weight='40.99',increase='1')
         w.finish(db,a,first,payload)
         second,_=w.start(db,a,r,'UTC')
-        payload=data(db,a,second);payload['confirm_all_skipped']='yes'
+        payload=data(db,a,second);payload.update(automatic_sets='yes',confirm_all_skipped='yes')
         w.finish(db,a,second,payload)
         third,_=w.start(db,a,r,'UTC')
         row=w.entries(db,a,third)[0]
         prior,performed=w.previous(db,a,w.session(db,a,third),row)
-        assert w.display_measurement(prior)=='Skipped'
-        assert w.display_measurement(performed)=='40.9 lb' and performed['increase_next_time']==1
+        assert w.display_measurement(prior)=='Set 1: Skipped; Set 2: Skipped; Set 3: Skipped'
+        assert w.display_measurement(performed)=='40.9 lb; Set 1: 12 reps; Set 2: Skipped; Set 3: Skipped' and performed['increase_next_time']==1
         assert row['actual_weight_tenths_lb'] is None
         with pytest.raises(sqlite3.IntegrityError):
             db.execute('UPDATE workout_entries SET actual_weight_tenths_lb=999 WHERE session_id=?',(first,))
@@ -178,25 +179,26 @@ def test_database_rejects_invalid_measurement_combinations(phase3_root,change):
             db.execute(f'UPDATE workout_entries SET {change} WHERE id=?',(row['id'],))
 
 
-def test_previous_history_never_mixes_tracking_types_or_users(phase3_root):
+def test_previous_history_never_mixes_tracking_types_or_users(native_root):
     """Changing a routine's mode retains old snapshots but excludes incompatible reference values."""
-    with database_session(phase3_root,write=True) as db:
-        a,b,r,item=seed(db)
+    from native_workflows import mixed
+    with database_session(native_root,write=True) as db:
+        a,b,r,item=mixed(db)
         identity,_=w.start(db,a,r,'UTC')
-        payload=data(db,a,identity);payload.update(weight='0',increase='1')
+        payload=data(db,a,identity);payload.update(automatic_sets='yes',reps_0='12',weight='0',increase='1')
         w.finish(db,a,identity,payload)
-        c.update_entry(db,a,r,item,dict(measurement_type='time',target_sets='3',minutes='0',seconds='45'))
+        c.update_entry(db,a,r,item,dict(capabilities=4,target_sets='3',seconds='45'),confirmed_type_change=True)
         next_id,_=w.start(db,a,r,'UTC')
         row=w.entries(db,a,next_id)[0]
         assert w.previous(db,a,w.session(db,a,next_id),row)==(None,None)
-        payload=data(db,a,next_id);payload.update(minutes='0',seconds='1',increase='1')
+        payload=data(db,a,next_id);payload.update(automatic_sets='yes',minutes_0='0',seconds_0='1',increase='1')
         w.finish(db,a,next_id,payload)
         third,_=w.start(db,a,r,'UTC')
         row=w.entries(db,a,third)[0]
         prior,performed=w.previous(db,a,w.session(db,a,third),row)
-        assert w.display_measurement(prior)=='00:01' and performed['increase_next_time']==1
+        assert w.display_measurement(prior)=='Set 1: 0:01; Set 2: Skipped; Set 3: Skipped' and performed['increase_next_time']==1
         assert w.entries(db,a,identity)[0]['actual_weight_tenths_lb']==0
-        assert w.entries(db,a,identity)[0]['measurement_type']=='weight'
+        assert w.entries(db,a,identity)[0]['capabilities']==3
         with pytest.raises(c.MissingRecord):
             w.start(db,b,r,'UTC')
 

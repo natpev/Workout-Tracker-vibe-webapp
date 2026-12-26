@@ -5,7 +5,9 @@ The route supplies its locked SQLite connection. Existing effective history
 provides completed live/manual occurrences, including date/time corrections.
 Only card order and display metadata change; no positions, snapshots or dates are written.
 """
-from datetime import date, datetime, timezone
+from datetime import date
+
+from .history_index import utc_key
 
 from . import catalog, history
 
@@ -33,30 +35,16 @@ def selectable_routines(db, person_id, *, snapshots=None):
     routines = db.execute(
         'SELECT * FROM routines WHERE person_id=? AND archived=0', (person_id,)
     ).fetchall()
-    version = db.execute('PRAGMA user_version').fetchone()[0]
-    if version >= 4:
-        # Reuse the validated read layer so append-only corrections are honored;
-        # it already excludes drafts, discards and unsaved historical preparations.
-        if snapshots is None:
-            snapshots = history.all_completed(db, person_id)
-        completed = (parent for parent, _ in snapshots)
-    elif version == 3:
-        # Retained schema 3 has live sessions but no historical/audit tables.
-        completed = db.execute(
-            "SELECT routine_id,workout_date,finished_at AS occurred_at FROM workout_sessions "
-            "WHERE person_id=? AND status='completed'", (person_id,)
-        ).fetchall()
-    else:
-        completed = []  # Schema 2 has routine definitions only; never migrate here.
+    if snapshots is None:
+        snapshots = history.all_completed(db, person_id)
     latest = {}
-    for workout in completed:
+    for workout, _ in snapshots:
         instant = workout['occurred_at']
-        if version >= 4 and workout['source'] == 'live' and instant == workout['started_at']:
+        if workout['source'] == 'live' and instant == workout['started_at']:
             # A normal live workout has a genuine Finish timestamp. A corrected
             # occurrence takes precedence when its date/time differs from Start.
             instant = workout['finished_at']
-        clock = datetime.fromisoformat(instant).astimezone(timezone.utc).isoformat(timespec='microseconds') if instant else ''
-        occurrence = (workout['workout_date'], clock)
+        occurrence = (workout['workout_date'], utc_key(instant))
         identity = workout['routine_id']
         latest[identity] = max(latest.get(identity, ('', '')), occurrence)
     # Attach display-only metadata from the exact maximum used by sorting.

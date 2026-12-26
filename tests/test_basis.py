@@ -77,12 +77,14 @@ def test_schema10_preserves_originals_audits_nulls_and_effective_values(basis_da
             assert old==new,name
         parent,rows=h.effective(db,x['a'],x['first'])
         assert rows[0]['actual_weight_tenths_lb']==250 and rows[0]['actual_reps'] is None
-        assert stats.workout_total(rows)==1800
         assert len(h.audit(db,x['a'],x['first']))==3
         assert db.execute('SELECT count(*) FROM basis_transitions').fetchone()[0]==4
         assert all(row['actual_reps_json'] is None for row in db.execute('SELECT actual_reps_json FROM historical_entries'))
         assert w.active(db,x['a']) is not None
     assert inspect_storage(x['root'])['schema_version']==10
+    migrate_storage(x['root'],16)
+    with database_session(x['root']) as db:
+        assert stats.workout_total(h.effective(db,x['a'],x['first'])[1])==1800
 
 
 @pytest.mark.parametrize('table',['exercise_defaults','routine_exercises'])
@@ -195,8 +197,11 @@ def test_repetition_autosave_resume_completion_and_correction(basis_data,values)
         corrected=correction_payload(db,x['a'],parent['id'],weight_0='40',**{f'reps_0_{i}':'1' for i in range(3)})
         h.correct(db,x['a'],parent['id'],corrected)
         effective=h.effective(db,x['a'],parent['id'])[1][0]
-        assert effective['actual_reps']==[1,1,1] and stats.entry_total(effective)==240
+        assert effective['actual_reps']==[1,1,1]
         assert h.original(db,x['a'],parent['id'])[1][0]==original
+    migrate_storage(x['root'],16)
+    with database_session(x['root']) as db:
+        assert stats.entry_total(h.effective(db,x['a'],parent['id'])[1][0])==240
 
 
 @pytest.mark.parametrize('bad',['','-1','1.5','abc','10001','99999999999999999999999999999999'])
@@ -217,11 +222,13 @@ def test_legacy_repetition_correction_audits_backup_restore(basis_data):
         raw=correction_payload(db,x['a'],x['first'],weight_0='25',reps_0_0='12',reps_0_1='12',reps_0_2='10')
         h.correct(db,x['a'],x['first'],raw)
         assert h.audit(db,x['a'],x['first'])[:-1]==old
-        assert stats.workout_total(h.effective(db,x['a'],x['first'])[1])==1700
     saved=backup(x['root'],uuid4().hex);assert saved['status']=='verified'
     assert restore(x['root'],saved['id'],uuid4().hex,confirm=True)['status']=='succeeded'
     with database_session(x['root']) as db:
         assert h.effective(db,x['a'],x['first'])[1][0]['actual_reps']==[12,12,10]
+    migrate_storage(x['root'],16)
+    with database_session(x['root']) as db:
+        assert stats.workout_total(h.effective(db,x['a'],x['first'])[1])==1700
 
 
 def test_conversion_writers_removed_and_database_closed(basis_data):
@@ -308,9 +315,10 @@ def test_manual_history_and_csv_effective_reps(basis_data,kind):
         assert h.complete_historical(db,x['a'],prepared,raw)==identity
         rows=h.effective(db,x['a'],identity)[1]
         assert rows[0]['actual_reps']==([12,10] if kind=='weight' else None)
-        assert stats.workout_total(rows)==(880 if kind=='weight' else 80 if kind=='weight_duration' else 0)
     migrate_storage(x['root'],16)
     with database_session(x['root']) as db:
+        rows=h.effective(db,x['a'],identity)[1]
+        assert stats.workout_total(rows)==(880 if kind=='weight' else 80 if kind=='weight_duration' else 0)
         exported=wide_csv(db,x['a'],{},[e])
         if kind=='weight':assert 'Actual Repetitions by Set' in exported and '12; 10' in exported
         else:assert 'Actual Repetitions' not in exported
@@ -331,6 +339,7 @@ def test_skipped_nulls_zero_reps_and_completion_retry(basis_data):
 def test_lifetime_person_drafts_retained_routine_and_history_deletion(basis_data):
     from workout_tracker import deletions as d
     x=basis_data
+    migrate_storage(x["root"],16)
     with database_session(x['root'],write=True) as db:
         before=stats.summary(h.all_completed(db,x['a']))
         foreign=stats.summary(h.all_completed(db,x['other']))
@@ -342,7 +351,7 @@ def test_lifetime_person_drafts_retained_routine_and_history_deletion(basis_data
         d.delete_exercise(db,x['a'],x['e'],approval(db,'exercise',x['e'],x['a']))
         assert stats.summary(h.all_completed(db,x['a']))['lifetime']=='0 lb'
         assert stats.summary(h.all_completed(db,x['other']))['lifetime']=='0 lb'
-    assert inspect_storage(x['root'])['schema_version']==10
+    assert inspect_storage(x['root'])['schema_version']==16
 
 
 @pytest.mark.parametrize('value',['[]','[1,2]','[1,2,3.5]','[1,2,-1]','[1,2,10001]','[1,2,null]','{"0":1}'])
@@ -368,7 +377,10 @@ def test_effective_legacy_unknown_reps_remain_unknown_after_weight_only_correcti
     with database_session(x['root'],write=True) as db:
         h.correct(db,x['a'],x['first'],correction_payload(db,x['a'],x['first'],weight_0='30'))
         rows=h.effective(db,x['a'],x['first'])[1]
-        assert rows[0]['actual_reps'] is None and stats.workout_total(rows)==2160
+        assert rows[0]['actual_reps'] is None
+    migrate_storage(x['root'],16)
+    with database_session(x['root']) as db:
+        assert stats.workout_total(h.effective(db,x['a'],x['first'])[1])==2160
 
 
 def test_http_history_totals_refresh_after_actual_rep_correction(basis_data):

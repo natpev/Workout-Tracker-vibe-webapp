@@ -49,12 +49,12 @@ def test_invalid_body_weight_never_becomes_zero(bad):
         b.amount(bad)
 
 
-def test_workout_direct_resume_and_retry(native_root):
+def test_workout_direct_resume_and_retry(current_root):
     """No remote calls; one draft survives refresh/retry without body rows."""
     from workout_tracker import create_app, workouts as w
     from test_phase8_deletion import token
 
-    with database_session(native_root, write=True) as db:
+    with database_session(current_root, write=True) as db:
         person = c.create_person(db, "Prompt")
         routine = c.create_routine(db, person, "Routine")
         c.add_entry(
@@ -71,7 +71,7 @@ def test_workout_direct_resume_and_retry(native_root):
         )
         session, _ = w.start(db, person, routine, "UTC")
     client = create_app(
-        {"TESTING": True, "WORKOUT_DATA_ROOT": native_root, "WORKOUT_TIMEZONE": "UTC"}
+        {"TESTING": True, "WORKOUT_DATA_ROOT": current_root, "WORKOUT_TIMEZONE": "UTC"}
     ).test_client()
     path = f"/people/{person}/workouts/{session}"
     response = client.get(path, follow_redirects=True)
@@ -79,7 +79,7 @@ def test_workout_direct_resume_and_retry(native_root):
     assert client.post(path + "/weigh-in", data=dict(csrf_token=token(response))).status_code == 404
     assert response.status_code == 200 and b"workout-form" in response.data
     assert client.get(path).status_code == 200
-    with database_session(native_root) as db:
+    with database_session(current_root) as db:
         assert db.execute("SELECT count(*) FROM body_weights").fetchone()[0] == 0
         assert db.execute("SELECT count(*) FROM workout_sessions").fetchone()[0] == 1
         if db.execute("PRAGMA user_version").fetchone()[0] == 16:
@@ -198,7 +198,7 @@ def test_filtered_trends_use_corrected_data_and_prior_days(unified_root):
             )
 
 
-def test_body_pages_preserve_filters_and_break_ties_by_identity(native_root):
+def test_body_pages_preserve_filters_and_break_ties_by_identity(current_root):
     """Stable links expose each same-time reading once, without cross-person rows."""
     from html import unescape
     import re
@@ -207,7 +207,7 @@ def test_body_pages_preserve_filters_and_break_ties_by_identity(native_root):
     from test_phase8_deletion import token
 
     values = dict(date="2020-02-29", time="00:15", weight="170")
-    with database_session(native_root, write=True) as db:
+    with database_session(current_root, write=True) as db:
         person = c.create_person(db, "Alex")
         other = c.create_person(db, "Blair")
         entries = sorted(
@@ -215,7 +215,7 @@ def test_body_pages_preserve_filters_and_break_ties_by_identity(native_root):
         )
         b.manual(db, other, dict(values, weight="222.222"), "UTC")
     client = create_app(
-        {"TESTING": True, "WORKOUT_DATA_ROOT": native_root, "WORKOUT_TIMEZONE": "UTC"}
+        {"TESTING": True, "WORKOUT_DATA_ROOT": current_root, "WORKOUT_TIMEZONE": "UTC"}
     ).test_client()
     path = f"/people/{person}/weight"
     result = client.get(path + "?from=2020-02-29&order=oldest&source=manual")
