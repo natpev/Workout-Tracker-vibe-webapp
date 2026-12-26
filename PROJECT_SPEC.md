@@ -84,8 +84,8 @@ Unfinished checkbox intent is persisted separately even before weight is entered
 Zero weight/reps are valid; duration must be positive. Finish is one transaction,
 resolves every untouched blank set to SQL NULL Skipped, and clears exercise weight
 and increase flag when all sets are skipped. All-skipped workouts require explicit
-confirmation. Historical completed snapshots and their old status meanings remain
-unchanged; deliberate historical/correction forms retain explicit status controls.
+confirmation. Manual entry and corrections retain explicit status controls.
+The schema 16 candidate converts earlier results under the approved rules below.
 
 Exercise weights use integer tenths lb, truncating extra decimals without rounding.
 Durations use integer seconds; over-59 seconds normalize. Autosave must preserve
@@ -196,12 +196,12 @@ latest five personal Ego attempts without leaving the screen. Select Exercise
 opens the separate recording screen; Ego History is the third History/Progress tab. One weight (existing truncation)
 and positive whole reps; save captures UTC now and displays configured local IANA
 time. Signed person/exercise-bound submission IDs make double taps/retries idempotent.
-Snapshot exercise name, permanent ID, established basis/meaning; otherwise record
+Snapshot exercise name, permanent ID, and established Weight Basis. Otherwise record
 Total Weight for this attempt only. No library/default/routine/draft/history edits.
 
 Person/exercise history offers confirmed, revision-checked corrections and soft
 deletion with immutable before/after audits. Compare records only within compatible
-exercise/basis/meaning groups. Heaviest weight includes its reps; estimated 1RM uses
+exercise and Weight Basis groups. Heaviest weight includes its reps; estimated 1RM uses
 Epley for 2–10 reps and actual weight for one rep, never estimates above 10 reps.
 Exclude Ego Lifts from every ordinary workout, total, recommendation and consistency
 query. Backup/restore/download includes their SQLite records/audits. Explicit global
@@ -215,7 +215,8 @@ value/NULL, integrity/FKs/counts/logical chains before atomic activation. Retain
 originals/failed candidates. Schema 13 added capabilities, sets, audited body weights and durable prompt
 acknowledgment. Schema 14 adds separate Ego records/audits, draft checkbox intent,
 Garmin precision guards and an audited candidate-only precision adjustment. Existing
-workout/configuration/set cells remain unchanged.
+workout/configuration/set cells remain unchanged through schema 15. Schema 16
+projects the approved results and evidence into the native model.
 
 Backups disabled until configured. Verified SQLite backups/confirmed restores use
 existing locks, identity/exact-schema checks and separate candidates. Never silently
@@ -230,7 +231,7 @@ after schema activation never restart an incompatible old image or silently rest
 Live console remains bounded sanitized text, independent of Flask availability.
 Both browser and v4 remain supported; no application Docker socket access.
 
-## Maintenance behavior in 1.3.0
+## Maintenance behavior
 
 - Ordinary database sessions verify the selected file, exact schema and identity
   under lock. Workers follow only journaled restores and validate a newly observed

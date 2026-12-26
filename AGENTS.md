@@ -11,7 +11,10 @@ and direct main merging for this release, without a pull request or PR API attem
 Never deploy, access production workout data, force-push, bypass protections,
 discard unrelated work or investigate the excluded duplicate/orphaned-history issue.
 Read PROJECT_SPEC.md, README.md and maintained docs before changing application code.
-Historical migration definitions and audit compatibility are required operating code.
+Keep earlier migration definitions and archive validators for explicit upgrades
+and maintenance. Seed old formats with tests/archive_inputs. Never include those
+writers in the application image. Current web and scheduler workers require
+schema 16.
 
 ## PERMANENT — never reset user-configured exercise settings
 

@@ -8,7 +8,9 @@ This application was built with a healthy dose of AI, questionable amounts of co
 
 Create a verified backup and protect the whole storage tree first. Review the
 approved historical assumptions in [SCHEMA_16.md](SCHEMA_16.md), then use the
-normal browser update and explicitly confirm MIGRATE 16. The updater builds
+normal browser update and check both the install and separate migration boxes.
+Only the interactive command-line updater asks you to type `MIGRATE 16`.
+The updater builds
 before migrating a separate candidate and verifies configuration preservation.
 Check 1.4.0 / schema 16 / ready after activation.
 

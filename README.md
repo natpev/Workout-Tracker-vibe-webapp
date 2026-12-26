@@ -385,8 +385,8 @@ Only completed live/manual historical workouts count.
 Pounds and tons appear together. Weighted repetitions use one exercise weight ×
 actual completed repetitions × Weight Basis multiplier. Weighted exercises without
 reps count one lift per completed set, never elapsed seconds. Exercises without
-weight and skipped sets contribute zero. Legacy estimates preserve their original
-conventions. Corrections and earlier basis conversions are counted once.
+weight and skipped sets contribute zero. Earlier workouts use their converted
+sets in this calculation. Corrections and earlier basis conversions count once.
 
 Imperial short tons equal **2,000 lb**; all ton scales have at most one decimal,
 with automatic kiloton/megaton/larger scaling. These are estimates of logged
@@ -492,10 +492,13 @@ verified backup and protect the complete storage tree before updating.
 ### Normal browser update
 
 Open **Settings → Application Updates → Check for Updates**. Read the release
-notes, confirm installation and any required schema migration, then Install.
+notes. For a 1.3.0 installation, check both boxes to confirm installation and
+the separate database migration. Select **Install Update**.
 The independent status tab stays available while the app restarts. After success,
 verify Settings/footer and `/health/ready`: **1.4.0 / schema 16 / ready**. Make a new
-verified backup. Earlier installations require explicit migration confirmation.
+verified backup. Keep the private migration report in the storage folder under
+`archives/migration-16-<token>.json`. If the upgrade fails, follow the
+[recovery guide](docs/SCHEMA_16.md#upgrade-and-recovery) before retrying.
 
 Your already upgraded Phase 12 independent updater supports this release; a new
 updater script is not required. Changing Flask containers alone never upgrades
@@ -596,7 +599,7 @@ Read [AGENTS.md](AGENTS.md), [PROJECT_SPEC.md](PROJECT_SPEC.md),
 [measurement model](docs/MEASUREMENTS.md), [storage](docs/STORAGE.md),
 [upgrade paths](docs/UPGRADING.md), [Garmin](docs/GARMIN.md),
 [testing](docs/TESTING.md), [release-note format](releases/README.md), and
-[release test report](RELEASE_1_0_0_TEST_REPORT.md).
+[historical 1.0.0 test report](RELEASE_1_0_0_TEST_REPORT.md).
 
 Before every release, review README features, commands, configuration, versions,
 links and upgrade instructions. Keep this beginner-first opening and disclosure.

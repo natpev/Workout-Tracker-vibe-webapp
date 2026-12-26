@@ -323,3 +323,29 @@ prior conversions. Exercise a failed final report write and retry, then verify
 the selected source bytes and original backup. Test the actual packaged upgrade
 from 15 and the same-version update on 16. An unavailable household backup does
 not constitute a successful real-data rehearsal.
+
+### Schema 16 rehearsal results
+
+The conversion tests use disposable generated sources. The historical backup
+named in the approval record was unavailable. These are independent fixtures,
+so do not add their counts or treat any count as a migration requirement.
+
+| Fixture | Results checked |
+|---|---|
+| Mixed history | 233 legacy entries, including 205 with target-derived reps, 19 recorded durations and nine weight skips. All five one-minute planks retained two 60-second sets. |
+| Mixed history | 19 defaults, 28 overrides, 30 submitted forms with 210 snapshots and one matching workout per form. Two unused preparations with 14 snapshots and 13 discarded sessions with 101 entries were excluded. |
+| Mixed history | 36 completed sessions plus one draft, 265 entries and 702 sets at activation. The draft with eight entries and 22 incomplete sets resumed and finished. |
+| Corrections | 225 assignments and 232 revisions. Later corrections on seven records remained effective without applying the earlier weight conversion again. |
+| Repetition modes | 54 recorded repetition lists including 26 with required repetitions. Every set sequence remained 12, 10, 0 against a target of 15. The same test checks 22 permanent settings and retirement of an acknowledged prompt while retaining the reading and audit. |
+
+All three selected schema 15 files matched their pre-upgrade digests after
+activation. Each generated report recorded completed checks and an activated
+outcome without warnings or discrepancies. Reports belong in private external
+storage. Recreate the inputs with the tests instead of checking in databases
+or generated reports.
+
+Earlier source writers in `tests/archive_inputs` are test fixtures only.
+Browser tests create the source, run an explicit candidate upgrade and serve
+schema 16. Readiness refusal on old storage has separate coverage. The release
+review checked the README installation, Compose and CLI commands, update
+confirmation, recovery, release notes and local documentation links.

@@ -61,7 +61,9 @@ def test_verified_form_counts_and_zeroes(tmp_path):
                     f"status_{j}_{k}": "skipped" for j in range(7) for k in range(2)
                 }
                 values.update(status_0_0="completed", reps_0_0="0")
-                expected.add(source_history.complete_historical(db, person, form, values))
+                expected.add(
+                    source_history.complete_historical(db, person, form, values)
+                )
         draft, _ = source_workouts.start(db, person, routine, "UTC")
     original = selected(root)
     content = original.read_bytes()
@@ -284,13 +286,19 @@ def test_approved_scale_rehearsal(tmp_path):
                 values.pop("weight_1")
             source_history.complete_historical(db, owner, session, values)
         for i in range(13):
-            draft, _ = source_workouts.start(db, owner, routines[2 if i < 10 else 1], "UTC")
+            draft, _ = source_workouts.start(
+                db, owner, routines[2 if i < 10 else 1], "UTC"
+            )
             source_workouts.discard(db, owner, draft, dict(revision="0", confirm="yes"))
         for routine in (routines[2], routines[2], routines[1]):
             live, _ = source_workouts.start(db, owner, routine, "UTC")
             entries = source_workouts.entries(db, owner, live)
             for i, entry in enumerate(entries):
-                save = source_workouts.finish if i + 1 == len(entries) else source_workouts.update
+                save = (
+                    source_workouts.finish
+                    if i + 1 == len(entries)
+                    else source_workouts.update
+                )
                 save(
                     db,
                     owner,
@@ -493,6 +501,7 @@ def test_migrated_deletion_projects_evidence_and_ego(tmp_path):
     with database_session(root, write=True) as db:
         exercise = source_history.effective(db, person, ids[0])[1][0]["exercise_id"]
         from archive_fixtures import archived_lift
+
         archived_lift(db, person, exercise)
     migrate_storage(root, 16)
     with database_session(root, write=True) as db:
@@ -548,7 +557,9 @@ def test_overlapping_identifiers_and_partial_draft(tmp_path):
         )
         source = source_history.effective(db, person, old)[1]
         with patch.object(
-            source_workouts, "uuid4", side_effect=[UUID(old), *(UUID(e["id"]) for e in source)]
+            source_workouts,
+            "uuid4",
+            side_effect=[UUID(old), *(UUID(e["id"]) for e in source)],
         ):
             draft, _ = source_workouts.start(db, person, routine, "UTC")
         assert old == draft
@@ -627,11 +638,14 @@ def test_overlapping_identifiers_and_partial_draft(tmp_path):
             ),
         )
         assert (
-            source_history.effective(db, person, manual["id"])[1][0]["actual_weight_tenths_lb"]
+            source_history.effective(db, person, manual["id"])[1][0][
+                "actual_weight_tenths_lb"
+            ]
             == 420
         )
         assert (
-            source_history.effective(db, person, draft)[1][0]["actual_weight_tenths_lb"] == 250
+            source_history.effective(db, person, draft)[1][0]["actual_weight_tenths_lb"]
+            == 250
         )
     assert inspect_storage(root)["schema_version"] == 16
 
@@ -751,7 +765,9 @@ def test_assignment_and_revision_scale(tmp_path):
 
 
 @pytest.mark.parametrize("second,expected", [("75", 75), ("35", 35), (None, None)])
-def test_partial_duration_correction_preserves_the_other_set(tmp_path, second, expected):
+def test_partial_duration_correction_preserves_the_other_set(
+    tmp_path, second, expected
+):
     """Schema 15 suppressed the whole chart preference on a single set edit."""
     from workout_tracker.historical_forms import values_for_rows
     from workout_tracker.presentation import clock
@@ -779,11 +795,110 @@ def test_partial_duration_correction_preserves_the_other_set(tmp_path, second, e
         entry = source_history.effective(db, person, ids[0])[1][1]
         assert entry["target_duration_seconds"] == 45
         assert [s["actual_duration_seconds"] for s in entry["sets"]] == [60, expected]
-        assert entry["sets"][1]["status"] == ("skipped" if second is None else "completed")
-        revision, = source_history.audit(db, person, ids[0])
-        for stage, durations in (("before", [60,60]), ("after", [60,expected])):
+        assert entry["sets"][1]["status"] == (
+            "skipped" if second is None else "completed"
+        )
+        (revision,) = source_history.audit(db, person, ids[0])
+        for stage, durations in (("before", [60, 60]), ("after", [60, expected])):
             sets = revision[stage]["entries"][1]["sets"]
             assert [s["actual_duration_seconds"] for s in sets] == durations
         charts = history.chart_series(db, person, {"exercise": entry["exercise_id"]})
         assert charts[0]["points"][0]["raw"] == max(60, expected or 0)
     assert inspect_storage(root)["schema_version"] == 16
+
+
+def test_source_repetition_modes_and_retired_prompt(tmp_path):
+    """Use two source writers and an acknowledged prompt with a separate reading.
+
+    Match the reviewed column populations independently of the scale fixture.
+    The two modes have identical results but different draft requirements.
+    """
+    from workout_tracker import body_weight
+
+    root = tmp_path / "rep-modes"
+    initialize_storage(root)
+    migrate_storage(root, 10)
+    with database_session(root, write=True) as db:
+        owner = catalog.create_person(db, "Example")
+        routine = catalog.create_routine(db, owner, "Single movement")
+        bases = {}
+        for index in range(22):
+            basis = "per_side" if index % 2 else "total"
+            exercise = source_catalog.create_definition(
+                db,
+                owner,
+                f"Movement {index}",
+                dict(
+                    measurement_type="weight",
+                    target_sets="3",
+                    target_reps="15",
+                    weight_basis=basis,
+                ),
+            )
+            bases[exercise] = basis
+        source_catalog.add_entry(
+            db, owner, routine, dict(exercise_id=exercise, use_library_defaults="yes")
+        )
+
+    sessions = set()
+    for version, count in ((10, 28), (11, 26)):
+        migrate_storage(root, version)
+        with database_session(root, write=True) as db:
+            for _ in range(count):
+                session, _ = source_workouts.start(db, owner, routine, "UTC")
+                sessions.add(session)
+                (row,) = source_workouts.entries(db, owner, session)
+                source_workouts.finish(
+                    db,
+                    owner,
+                    session,
+                    dict(
+                        entry_id=row["id"],
+                        revision="0",
+                        current_position="0",
+                        weight="22.5",
+                        reps_0="12",
+                        reps_1="10",
+                        reps_2="0",
+                    ),
+                )
+    migrate_storage(root, 15)
+    with database_session(root, write=True) as db:
+        assert tuple(
+            db.execute(
+                "SELECT count(actual_reps_json),sum(reps_required) FROM workout_entries"
+            ).fetchone()
+        ) == (54, 26)
+        db.execute(
+            "INSERT INTO workout_weighin_prompts VALUES (?,?)",
+            (session, workouts.now().isoformat()),
+        )
+        body_weight.manual(
+            db, owner, dict(date="2020-01-01", time="08:30", weight="151.125"), "UTC"
+        )
+        before = {
+            table: list(map(tuple, db.execute(f"SELECT * FROM {table}")))
+            for table in ("body_weights", "body_weight_audit")
+        }
+    original = selected(root)
+    content = original.read_bytes()
+    migrate_storage(root, 16)
+    assert original.read_bytes() == content
+    cases = report(root)["cases"]
+    assert cases["18"]["permanent_assignments"] == 22
+    assert cases["21"] == dict(retired_prompts=1, body_weights=1)
+    assert cases["1"]["entries_with_inferred_reps"] == 0
+    with database_session(root) as db:
+        assert (
+            dict(db.execute("SELECT exercise_id,weight_basis FROM exercise_defaults"))
+            == bases
+        )
+        for table, expected in before.items():
+            assert list(map(tuple, db.execute(f"SELECT * FROM {table}"))) == expected
+        completed = native_history.read(db, owner)
+        assert len(completed) == 54
+        assert {parent["id"] for parent, _ in completed} == sessions
+        for _, (entry,) in completed:
+            assert entry["target_reps"] == 15 and entry["weight_basis"] == "per_side"
+            assert entry["actual_weight_tenths_lb"] == 225
+            assert [item["actual_reps"] for item in entry["sets"]] == [12, 10, 0]

@@ -368,3 +368,15 @@ the candidate migration after seeding, retaining both fixture variants.
 Two earlier draft setups also use the old test-only writer before upgrade.
 Recheck full branch CI and review release documents and migration evidence
 before removing this checkpoint. No main merge or deployment yet.
+
+### Release verification checkpoint
+
+All cases implemented. Three independent generated rehearsals activated
+without warnings or discrepancies. See docs/TESTING.md for measured counts.
+The actual backup remains unavailable. Local backend runs passed 48 updater
+tests, 962 other tests and the new independent repetition-mode test. A
+focused run of browser and schema 7 tests passed 73 checks. CI 51963296147
+passed the 1,010 backend tests before the additional test. Rechecked release
+metadata, README, update confirmation, documentation links and upstream
+main at d88b8c4. Wait for full CI, resolve any failures, remove this file,
+verify the final diff, then fast-forward and tag only after green checks.

@@ -36,10 +36,9 @@ where you are editing. Wait for **Saved** before leaving.
 
 Finish keeps NULL set actuals for skipped sets and clears exercise weight/increase
 when no set was performed. Shared weight alone never performs a set. Zero weight
-and reps remain valid. An all-skipped workout requires confirmation. Historical
-completed sets remain frozen; explicit status controls remain on deliberate
-historical entry/correction screens. No historical snapshots are rewritten to
-match the new live-entry behavior.
+and reps remain valid. An all-skipped workout requires confirmation. Historical entry and corrections keep explicit status controls.
+Only a confirmed correction can change completed measurements. The prescription
+and earlier audit evidence remain immutable.
 
 Previous performance uses compatible corrected person/exercise history across
 routines. Last session status is separate from the last genuine performance; any
@@ -55,7 +54,7 @@ migration, internal provenance, recovered timestamps and verification rules.
 Weighted rep sets: weight × actual completed reps × captured basis multiplier.
 Weighted sets without reps: weight × completed-set count × multiplier. No elapsed
 seconds multiplier. Without weight: zero contribution. NULL/skipped contributes
-zero but never changes stored NULL. Legacy estimates keep their original convention.
+zero but never changes stored NULL. Converted sets use the same rules.
 
 Progress CSV remains wide and includes ordered semicolon-separated new set actuals
 and statuses alongside historical targets. Detailed report CSV is one new set per
@@ -66,24 +65,25 @@ quoting, formula protection, m:ss durations and exact decimal weights apply.
 ## Ego Lifts
 
 Schema 14's ego_lifts/ego_lift_audit are separate from workout sessions and all
-normal statistics. Immutable name/basis/meaning snapshots qualify compatible
-records. Weight uses the existing tenths/truncation convention; reps are positive.
+normal statistics. Personal records group attempts by permanent exercise ID and
+the Weight Basis saved on the attempt. Weight uses the existing tenths/truncation convention; reps are positive.
 Confirmed corrections and soft deletions append before/after audits with revision
 checks. Epley estimates use exact fractions for 2–10 reps; a true single uses the
 recorded weight. No 1RM is estimated above 10 reps. No library/routine fields change.
 
-## Reading history and Progress in 1.2
+## Reading history and Progress
 
 One dashboard request reads a person's completed workouts once. Routine order,
 consistency and lifting totals share that result only until the request ends.
 History lists 25 workouts per page. The Previous and Next links retain filters.
-SQLite orders the person's completed live and historical IDs by the latest
-corrected day and full UTC instant, followed by entry time and permanent ID.
+SQLite orders completed sessions by corrected local date and full UTC instant,
+then completion timestamp and permanent ID.
 Clearing a time in a correction leaves it unknown. The filter choices come
 from retained snapshots, even after a routine is deleted.
 
-For previous performance the same query selects only workouts containing the
-requested exercise ID. The native reader checks each candidate until a compatible performed result is found. This keeps the latest
+Previous performance selects the latest compatible occurrence and latest
+performance for the selected person and exercise. The reader loads at most
+two complete sessions. This keeps the latest
 skip separate from the last genuine performance. A missing recommendation
 appears as **Not recorded**. History details show which values changed in each
 correction, including individual sets where the audit contains that information.
