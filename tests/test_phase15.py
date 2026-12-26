@@ -4,6 +4,7 @@
 Only temporary databases/files are used. Archived conversion fixtures come from
 Phase 14; every migration preserves originals and effective historical values.
 """
+from archive_inputs import catalog as source_catalog
 from archive_inputs import workouts as source_workouts
 from archive_inputs import history as source_history
 import io
@@ -39,10 +40,10 @@ def ui_data(ui_root):
         r=c.create_routine(db,a,'Session')
         ids={}
         for name in ('Plank','beta','Alpha','zebra'):
-            ids[name]=c.create_definition(db,a,name,dict(measurement_type='weight',target_sets='3',target_reps='12',weight_basis='total'))
-        ids['Duration']=c.create_definition(db,a,'Duration',dict(measurement_type='time',target_sets='2',seconds='45'))
-        for name in ('Plank','beta'):c.add_entry(db,a,r,dict(exercise_id=ids[name],use_library_defaults='yes'))
-        rb=c.copy_routine(db,a,r,b,'Other routine')
+            ids[name]=source_catalog.create_definition(db,a,name,dict(measurement_type='weight',target_sets='3',target_reps='12',weight_basis='total'))
+        ids['Duration']=source_catalog.create_definition(db,a,'Duration',dict(measurement_type='time',target_sets='2',seconds='45'))
+        for name in ('Plank','beta'):source_catalog.add_entry(db,a,r,dict(exercise_id=ids[name],use_library_defaults='yes'))
+        rb=source_catalog.copy_routine(db,a,r,b,'Other routine')
     return dict(root=ui_root,a=a,b=b,r=r,rb=rb,e=ids['Plank'],ids=ids)
 
 
@@ -348,13 +349,13 @@ def test_routine_only_type_correction_service_preserves_global_and_draft(ui_data
     with database_session(x['root'],write=True) as db:
         identity,row,values=draft(db,x)
         entry=db.execute('SELECT id FROM routine_exercises WHERE routine_id=? AND exercise_id=?',(x['r'],x['e'])).fetchone()[0]
-        with pytest.raises(c.ValidationError):c.update_entry(db,x['a'],x['r'],entry,config('time'))
-        c.update_entry(db,x['a'],x['r'],entry,config('time'),confirmed_type_change=True)
+        with pytest.raises(c.ValidationError):source_catalog.update_entry(db,x['a'],x['r'],entry,config('time'))
+        source_catalog.update_entry(db,x['a'],x['r'],entry,config('time'),confirmed_type_change=True)
         assert c.exercise_defaults(db,x['a'],x['e'])['capabilities']==3
         assert c.entry(db,x['a'],x['r'],entry)['capabilities']==4
         assert source_workouts.entries(db,x['a'],identity)[0]['capabilities']==3
-        c.update_entry(db,x['a'],x['r'],entry,config(),confirmed_type_change=True)
-        with pytest.raises(c.ValidationError):c.update_entry(db,x['a'],x['r'],entry,config(basis='per_side'))
+        source_catalog.update_entry(db,x['a'],x['r'],entry,config(),confirmed_type_change=True)
+        with pytest.raises(c.ValidationError):source_catalog.update_entry(db,x['a'],x['r'],entry,config(basis='per_side'))
 
 
 def test_routine_type_correction_signed_web_flow(ui_data):

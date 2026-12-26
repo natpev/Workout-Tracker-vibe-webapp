@@ -4,6 +4,7 @@
 Every database is disposable. Old-cell and byte comparisons protect routine,
 draft, audit and NULL/zero history across the explicit schema-7 upgrade.
 """
+from archive_inputs import catalog as source_catalog
 from archive_inputs import workouts as source_workouts
 from archive_inputs import history as source_history
 import hashlib
@@ -70,21 +71,21 @@ def test_defaults_copy_once_and_routines_remain_independent(phase9_root):
     """Shared preset IDs/settings never copy actual results or rewrite old routines."""
     with database_session(phase9_root,write=True) as db:
         a=c.create_person(db,'A');b=c.create_person(db,'B')
-        exercise=c.create_definition(db,a,'Global plank',dict(measurement_type='time',target_sets='4',minutes='',seconds='120',notes='Brace'))
+        exercise=source_catalog.create_definition(db,a,'Global plank',dict(measurement_type='time',target_sets='4',minutes='',seconds='120',notes='Brace'))
         x=c.create_routine(db,a,'A');y=c.create_routine(db,b,'B')
-        one=c.add_entry(db,a,x,dict(exercise_id=exercise,use_library_defaults='yes'))
-        two=c.add_entry(db,b,y,dict(exercise_id=exercise,use_library_defaults='yes'))
+        one=source_catalog.add_entry(db,a,x,dict(exercise_id=exercise,use_library_defaults='yes'))
+        two=source_catalog.add_entry(db,b,y,dict(exercise_id=exercise,use_library_defaults='yes'))
         assert c.entry(db,a,x,one)['target_duration_seconds']==120
-        c.update_entry(db,a,x,one,dict(measurement_type='time',target_sets='2',minutes='1',seconds='90'))
-        c.update_defaults(db,b,exercise,dict(measurement_type='weight',target_sets='5',target_reps='8',unit='lb',weight_meaning='Per hand',notes='New preset'))
+        source_catalog.update_entry(db,a,x,one,dict(measurement_type='time',target_sets='2',minutes='1',seconds='90'))
+        source_catalog.update_defaults(db,b,exercise,dict(measurement_type='weight',target_sets='5',target_reps='8',unit='lb',weight_meaning='Per hand',notes='New preset'))
         assert c.entry(db,b,y,two)['target_sets']==4 and c.entry(db,b,y,two)['measurement_type']=='time'
         assert c.entry(db,a,x,one)['target_duration_seconds']==150
-        three=c.add_entry(db,b,y,dict(exercise_id=exercise,use_library_defaults='yes'))
+        three=source_catalog.add_entry(db,b,y,dict(exercise_id=exercise,use_library_defaults='yes'))
         row=c.entry(db,b,y,three);assert row['measurement_type']=='weight' and row['target_sets']==5 and row['weight_meaning']=='Per hand'
-        copied=c.copy_routine(db,a,x,b,'Independent copy')
+        copied=source_catalog.copy_routine(db,a,x,b,'Independent copy')
         copy=db.execute('SELECT * FROM routine_exercises WHERE routine_id=?',(copied,)).fetchone()
         assert copy['exercise_id']==exercise and copy['target_sets']==2 and copy['target_duration_seconds']==150
-        with pytest.raises(c.ValidationError):c.update_defaults(db,a,exercise,dict(measurement_type='weight',target_sets='1',target_reps='2',unit='kg'))
+        with pytest.raises(c.ValidationError):source_catalog.update_defaults(db,a,exercise,dict(measurement_type='weight',target_sets='1',target_reps='2',unit='kg'))
 
 
 @pytest.mark.parametrize('minutes,seconds,total',[('','120',120),('1','90',150),('2','',120),('','45',45),('3','150',330),('0','75',75),('5','0',300),('','',None)])
@@ -93,8 +94,8 @@ def test_duration_parts_normalize_everywhere(minutes,seconds,total):
     assert w.duration_seconds(minutes,seconds)==total
     values=dict(measurement_type='time',target_sets='3',minutes=minutes,seconds=seconds)
     if total is None:
-        with pytest.raises(c.ValidationError):c.configure(values)
-    else:assert c.configure(values)[3]==total
+        with pytest.raises(c.ValidationError):source_catalog.configure(values)
+    else:assert source_catalog.configure(values)[3]==total
 
 
 @pytest.mark.parametrize('minutes,seconds',[('-1','0'),('0','-2'),('x','2'),('1.5','2'),('0','0'),('','0'),('9'*101,'1'),('0',str(w.MAX_INTEGER+1))])
@@ -147,7 +148,7 @@ def test_schema7_backups_restore_defaults_and_global_delete_cascades(phase9_root
     with database_session(root,write=True) as db:a,b,r,other,e=household(db)
     backup=m.backup(root,uuid4().hex);assert backup['schema_version']==7 and backup['status']=='verified'
     with database_session(root,write=True) as db:
-        c.update_defaults(db,a,e,dict(measurement_type='weight',target_sets='2',target_reps='15'))
+        source_catalog.update_defaults(db,a,e,dict(measurement_type='weight',target_sets='2',target_reps='15'))
     assert m.restore(root,backup['id'],uuid4().hex,True)['status']=='succeeded'
     with database_session(root) as db:assert c.exercise_defaults(db,b,e)['target_reps']==12
 
@@ -208,7 +209,7 @@ def test_rejected_new_defaults_never_insert_an_incomplete_identity(phase9_root):
     with database_session(phase9_root,write=True) as db:
         person=c.create_person(db,'Preset validation')
         with pytest.raises(c.ValidationError):
-            c.create_definition(db,person,'Invalid preset',dict(measurement_type='time',target_sets='3',seconds='-1'))
+            source_catalog.create_definition(db,person,'Invalid preset',dict(measurement_type='time',target_sets='3',seconds='-1'))
         assert db.execute('SELECT count(*) FROM exercises').fetchone()[0]==0
         assert db.execute('SELECT count(*) FROM exercise_defaults').fetchone()[0]==0
     assert inspect_storage(phase9_root)['schema_version']==7

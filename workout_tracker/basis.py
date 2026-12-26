@@ -1,5 +1,5 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
-"""Permanent basis labels and read-only Phase 13 historical audit compatibility.
+"""Read-only historical Weight Basis audit verification.
 
 Only read/validation helpers remain. Arithmetic below verifies archived events;
 it cannot append conversions. Old payload canonicalization preserves old hashes.
@@ -8,9 +8,10 @@ import hashlib
 import json
 from datetime import datetime
 from . import catalog as c,workouts as w
+from .archive_measurements import configure
 from .storage import StorageError
 
-LABELS={'not_configured':'Not Configured','total':'Total Weight','per_side':'Per Hand / Side'}
+from .measurement_rules import LABELS
 
 
 def enabled(db):
@@ -23,11 +24,6 @@ def parse(values,kind):
     value=values.get('weight_basis','not_configured')
     if not isinstance(value,str) or value not in LABELS:raise c.ValidationError('Choose a listed Weight Basis.')
     return value if kind!='time' else 'not_configured'
-
-
-def label(value):
-    """Return a fixed display label; unknown values are not silently classified."""
-    return LABELS.get(value,'Not Configured')
 
 
 def audit_weight(value,old,new):
@@ -46,7 +42,7 @@ def audit_weight(value,old,new):
 def audit_payload(values):
     """Canonicalize validated configuration without changing a stored preset yet."""
     fields=('measurement_type','target_sets','target_reps','target_duration_seconds','unit','weight_meaning','notes')
-    result=dict(zip(fields,c.configure(values)))
+    result=dict(zip(fields,configure(values)))
     result['weight_basis']=parse(values,result['measurement_type'])
     result['name']=c.text(values.get('name'),'Exercise name')
     return c.default_values(result)

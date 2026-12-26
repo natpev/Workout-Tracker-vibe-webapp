@@ -3,6 +3,7 @@
 
 These are application regressions, not claims of physical iPhone/Safari testing.
 """
+from archive_inputs import catalog as source_catalog
 import os
 import shutil
 from threading import Thread
@@ -11,6 +12,7 @@ import pytest
 from werkzeug.serving import make_server
 from workout_tracker import create_app, catalog as c, workouts as w
 from workout_tracker.storage import database_session
+from workout_tracker.migrations import migrate_storage
 from test_unified_measurements import unified_root
 from test_garmin import response as garmin_response
 
@@ -26,7 +28,7 @@ def release_page(unified_root):
         routine = c.create_routine(db, person, "All combinations")
         exercises = []
         for caps in range(1, 8):
-            item = c.add_entry(
+            item = source_catalog.add_entry(
                 db,
                 person,
                 routine,
@@ -41,6 +43,9 @@ def release_page(unified_root):
                 ),
             )
             exercises.append(c.entry(db, person, routine, item)["exercise_id"])
+    # Exercise the real upgrade after seeding an older source. Web requests
+    # only operate on the verified current selection.
+    migrate_storage(unified_root, 16)
     app = create_app(
         {"TESTING": True, "WORKOUT_DATA_ROOT": unified_root, "WORKOUT_TIMEZONE": "UTC"}
     )

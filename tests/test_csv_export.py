@@ -1,6 +1,7 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
 """Synthetic effective-history CSV layout, ownership, quoting and no-write checks."""
 
+from archive_inputs import catalog as source_catalog
 import csv
 from io import StringIO
 from unittest.mock import patch
@@ -34,7 +35,7 @@ def csv_data(phase9_root):
         ).fetchone()[0]
         one = past(db, a, r, "2020-01-01", (0, [12, 12, 0]), (None, [45, 45, 45]))
         two = past(db, a, r, "2020-01-01", ("40.99", [12, 10, 8]), (None, [None] * 3))
-        c.update_entry(
+        source_catalog.update_entry(
             db,
             a,
             r,
@@ -122,7 +123,7 @@ def test_missing_exercise_blanks_and_duplicate_occurrences(csv_data):
     """An absent exercise has two blanks; repeated rows never overwrite one another."""
     root, a, b, r, weight, timed, one, two, three = csv_data
     with database_session(root, write=True) as db:
-        c.add_entry(
+        source_catalog.add_entry(
             db,
             a,
             r,
@@ -232,7 +233,7 @@ def test_capability_changes_and_basis_keep_incompatible_columns_separate(csv_dat
             "SELECT id FROM routine_exercises WHERE exercise_id=? AND routine_id=?",
             (weight, r),
         ).fetchone()[0]
-        c.update_entry(
+        source_catalog.update_entry(
             db,
             a,
             r,
@@ -296,7 +297,7 @@ def test_selected_exercise_without_range_records_keeps_blank_columns(csv_data):
     root, a, b, r, weight, timed, one, two, three = csv_data
     with database_session(root, write=True) as db:
         other = c.create_routine(db, a, "Other")
-        item = c.add_entry(
+        item = source_catalog.add_entry(
             db,
             a,
             other,

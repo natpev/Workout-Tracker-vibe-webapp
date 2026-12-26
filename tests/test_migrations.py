@@ -5,6 +5,7 @@ Calls CLI -> migration -> SQLite backup/DDL/validation -> atomic selection.
 Fault injection proves that failed candidates never replace the original data.
 """
 
+from archive_inputs import catalog as source_catalog
 from archive_inputs import workouts as source_workouts
 import hashlib
 import json
@@ -156,8 +157,8 @@ def test_schema3_migration_preserves_populated_catalog_and_nulls(phase2_root):
     with database_session(root,write=True) as db:
         person=c.create_person(db,'Migration fixture')
         routine=c.create_routine(db,person,'Source')
-        c.add_entry(db,person,routine,dict(name='Weight',measurement_type='weight',target_sets='3',target_reps='12'))
-        c.add_entry(db,person,routine,dict(name='Time',measurement_type='time',target_sets='3',minutes='0',seconds='45'))
+        source_catalog.add_entry(db,person,routine,dict(name='Weight',measurement_type='weight',target_sets='3',target_reps='12'))
+        source_catalog.add_entry(db,person,routine,dict(name='Time',measurement_type='time',target_sets='3',minutes='0',seconds='45'))
         before_rows=[tuple(row) for row in db.execute('SELECT * FROM routine_exercises ORDER BY id')]
     original=root/'data'/json.loads((root/'config'/'active.json').read_text())['database']
     original_bytes=original.read_bytes(); modified=original.stat().st_mtime_ns
@@ -219,8 +220,8 @@ def test_schema4_migration_preserves_completed_and_active_workouts(phase3_root):
     root=phase3_root
     with database_session(root,write=True) as db:
         person=c.create_person(db,'Migration fixture');routine=c.create_routine(db,person,'Source')
-        c.add_entry(db,person,routine,dict(name='Weight',measurement_type='weight',target_sets='3',target_reps='12'))
-        c.add_entry(db,person,routine,dict(name='Time',measurement_type='time',target_sets='3',minutes='0',seconds='45'))
+        source_catalog.add_entry(db,person,routine,dict(name='Weight',measurement_type='weight',target_sets='3',target_reps='12'))
+        source_catalog.add_entry(db,person,routine,dict(name='Time',measurement_type='time',target_sets='3',minutes='0',seconds='45'))
         identity,_=source_workouts.start(db,person,routine,'UTC');entry=source_workouts.entries(db,person,identity)[0]
         source_workouts.finish(db,person,identity,dict(revision='0',entry_id=entry['id'],current_position='0',weight='0'))
         draft,_=source_workouts.start(db,person,routine,'UTC')

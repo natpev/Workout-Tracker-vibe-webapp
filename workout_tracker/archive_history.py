@@ -42,7 +42,7 @@ def live_entries(db, person_id, session_id):
         for row in result:
             if row["measurement_type"] == "weight" and row.get("actual_reps") is None:
                 row["actual_reps"] = [None] * row["target_sets"]
-    from .measurements import read
+    from .archive_measurements import read
 
     return [read(db, row) for row in result]
 
@@ -94,7 +94,7 @@ def original(db, person_id, identity):
             raise StorageError("Historical snapshot consistency failed.")
         # live_entries already decodes live repetitions and loads live set rows.
         from .repetitions import decode
-        from .measurements import read
+        from .archive_measurements import read
 
         rows = [read(db, decode(row), "historical") for row in rows]
     parent["routine_deleted"] = (

@@ -131,17 +131,16 @@ def artwork(svg,custom=False):
 def pairs(db, identities):
     """Fetch only displayed slots. Validate custom SVGs and each needed default."""
     result = {identity: {} for identity in identities}
-    if db.execute("PRAGMA user_version").fetchone()[0] >= 11:
-        keys = list(result)
-        # Keep below even older SQLite host-parameter limits.
-        for start in range(0, len(keys), 500):
-            batch = keys[start:start + 500]
-            placeholders = ",".join("?" for _ in batch)
-            for row in db.execute(
-                f"SELECT * FROM exercise_icons WHERE exercise_id IN ({placeholders})",
-                batch,
-            ):
-                result[row["exercise_id"]][row["position"]] = artwork(row["svg"], True)
+    keys = list(result)
+    # Keep below even older SQLite host-parameter limits.
+    for start in range(0, len(keys), 500):
+        batch = keys[start:start + 500]
+        placeholders = ",".join("?" for _ in batch)
+        for row in db.execute(
+            f"SELECT * FROM exercise_icons WHERE exercise_id IN ({placeholders})",
+            batch,
+        ):
+            result[row["exercise_id"]][row["position"]] = artwork(row["svg"], True)
     defaults = {}
     for slots in result.values():
         for position in ("start", "end"):
@@ -155,10 +154,7 @@ def pairs(db, identities):
 def update(db,exercise,position,source=None):
     """Atomically replace one slot or remove it, leaving the other slot untouched."""
     if position not in ('start','end'):raise ValidationError('Choose Start or End.')
-    if db.execute('PRAGMA user_version').fetchone()[0]<11:raise ValidationError('Custom icons require explicit schema-11 migration.')
     if source is None:db.execute('DELETE FROM exercise_icons WHERE exercise_id=? AND position=?',(exercise,position))
     else:
         svg=sanitize(source)
-        if db.execute('PRAGMA user_version').fetchone()[0] == 11 and len(svg.encode('utf-8')) > 65536:
-            raise ValidationError('Larger icons require an explicit upgrade to database schema 12; the previous icon is unchanged.')
         db.execute('INSERT INTO exercise_icons VALUES (?,?,?) ON CONFLICT(exercise_id,position) DO UPDATE SET svg=excluded.svg',(exercise,position,svg))

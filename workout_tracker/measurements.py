@@ -1,13 +1,12 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
 """One capability model and per-set validator for every new exercise combination.
 
-Bit flags describe enabled measurements, not seven separate workout types. Legacy
-snapshots keep their original parser; new results store real SQL NULLs per set.
+Bit flags describe independently enabled measurements. Skips store SQL NULL.
 """
+
 from . import catalog as c
 
 WEIGHT, REPETITIONS, DURATION = 1, 2, 4
-LEGACY = {"weight": 3, "time": 4, "weight_duration": 5}
 
 
 def mask(values):
@@ -28,28 +27,10 @@ def mask(values):
             raise c.ValidationError("Choose at least one measurement capability.")
         result = int(raw)
     else:
-        result = LEGACY.get(values.get("measurement_type"), 0)
+        result = 0
     if result not in range(1, 8):
         raise c.ValidationError("Choose at least one measurement capability.")
     return result
-
-
-def adapt(db, values):
-    """All schema-13 configuration writes use the same flex representation."""
-    if db.execute("PRAGMA user_version").fetchone()[0] == 16:
-        return dict(values, capabilities=targets(values)["capabilities"])
-    if db.execute("PRAGMA user_version").fetchone()[0] < 13:
-        return values
-    return dict(values, measurement_type="flex", capabilities=mask(values))
-
-
-def configuration(values):
-    row = targets(values)
-    meaning = str(values.get("weight_meaning", "")).strip() if row["capabilities"] & 1 else ""
-    if len(meaning) > 200:
-        raise c.ValidationError("Weight meaning must contain at most 200 characters.")
-    return ("flex", row["target_sets"], row["target_reps"], row["target_duration_seconds"],
-            row["unit"], meaning, row["notes"])
 
 
 def targets(values):
@@ -80,8 +61,14 @@ def targets(values):
             raise c.ValidationError("Specify a positive target duration.")
     if caps & 1 and values.get("unit", "lb") != "lb":
         raise c.ValidationError("Weight unit must be pounds (lb).")
-    return dict(capabilities=caps, target_sets=sets, target_reps=reps,
-                target_duration_seconds=duration, unit="lb" if caps & 1 else None, notes=notes)
+    return dict(
+        capabilities=caps,
+        target_sets=sets,
+        target_reps=reps,
+        target_duration_seconds=duration,
+        unit="lb" if caps & 1 else None,
+        notes=notes,
+    )
 
 
 def label(caps):
@@ -126,22 +113,22 @@ def validate(entry, weight, sets, *, complete=False):
         if reps is not None and (
             not caps & 2 or type(reps) is not int or not 0 <= reps <= 10000
         ):
-            raise c.ValidationError(f"Set {index+1}: invalid actual repetitions.")
+            raise c.ValidationError(f"Set {index + 1}: invalid actual repetitions.")
         if duration is not None and (
             not caps & 4
             or type(duration) is not int
             or not 1 <= duration <= MAX_INTEGER
         ):
-            raise c.ValidationError(f"Set {index+1}: duration must be positive.")
+            raise c.ValidationError(f"Set {index + 1}: duration must be positive.")
         if state == "skipped" and (reps is not None or duration is not None):
             raise c.ValidationError("Skipped set measurements must be NULL.")
         if state == "completed" and _missing(caps, weight, row):
             raise c.ValidationError(
-                f"Set {index+1}: enter every enabled measurement before marking Completed."
+                f"Set {index + 1}: enter every enabled measurement before marking Completed."
             )
         if complete and state == "incomplete":
             raise c.ValidationError(
-                f"Set {index+1}: record measurements or explicitly choose Skipped."
+                f"Set {index + 1}: record measurements or explicitly choose Skipped."
             )
     if complete and all(r["status"] == "skipped" for r in sets) and weight is not None:
         raise c.ValidationError("An entirely skipped exercise must retain NULL weight.")
@@ -165,31 +152,34 @@ def inferred(entry, weight, row, index, *, finalize=False, require=False, done=F
     if require and populated and not valid:
         action = "uncheck Done" if caps == WEIGHT else "clear this set"
         raise c.ValidationError(
-            f"Set {index+1}: enter every enabled measurement ({label(caps).lower()}), or {action}."
+            f"Set {index + 1}: enter every enabled measurement ({label(caps).lower()}), or {action}."
         )
     row["status"] = (
         "completed"
         if valid
-        else "skipped" if finalize and not populated else "incomplete"
+        else "skipped"
+        if finalize and not populated
+        else "incomplete"
     )
     return row
 
 
-def finalize_draft(db, entry):
+def finalize_draft(db, entry, *, checked_sets=None):
     """Resolve only unfinished live rows, inside Finish's existing atomic transaction."""
     rows = [dict(row) for row in entry["sets"]]
+    if checked_sets is None:
+        checked_sets = set()
+        if entry["capabilities"] == WEIGHT:
+            checked_sets = {
+                item[0]
+                for item in db.execute(
+                    "SELECT set_index FROM workout_set_checks WHERE entry_id=? AND done=1",
+                    (entry["id"],),
+                )
+            }
     for index, row in enumerate(rows):
         # Earlier explicit skips and completed draft sets retain their actuals.
         if row["status"] == "incomplete":
-            checked = None
-            if (
-                entry["capabilities"] == 1
-                and db.execute("PRAGMA user_version").fetchone()[0] >= 14
-            ):
-                checked = db.execute(
-                    "SELECT done FROM workout_set_checks WHERE entry_id=? AND set_index=?",
-                    (entry["id"], index),
-                ).fetchone()
             try:
                 inferred(
                     entry,
@@ -198,7 +188,7 @@ def finalize_draft(db, entry):
                     index,
                     finalize=True,
                     require=True,
-                    done=bool(checked[0]) if checked else False,
+                    done=index in checked_sets,
                 )
             except c.ValidationError as error:
                 from .workouts import MeasurementError
@@ -278,14 +268,18 @@ def parse(entry, values, *, complete=False, finalize=False):
                             w.field(values, f"seconds_{index}"),
                         )
                 except c.ValidationError as error:
-                    errors[f"{key}_{index}"] = f"Set {index+1}: {error}"
+                    errors[f"{key}_{index}"] = f"Set {index + 1}: {error}"
         # Retain specific syntax errors. Completion errors describe the group of
         # enabled inputs, never just the first field of a combined measurement.
         if f"reps_{index}" in errors or f"duration_{index}" in errors:
             continue
         # A malformed shared weight already has a linked field error. Avoid
         # reporting a second missing-measurement error for every complete set.
-        if "weight" in errors and status == "completed" and not _missing(caps, 0, result):
+        if (
+            "weight" in errors
+            and status == "completed"
+            and not _missing(caps, 0, result)
+        ):
             continue
         if automatic:
             try:
@@ -305,14 +299,16 @@ def parse(entry, values, *, complete=False, finalize=False):
             # status control. validate() remains the final storage check below.
             if status == "incomplete":
                 errors[f"status_{index}"] = (
-                    f"Set {index+1}: record measurements and choose Completed, or explicitly choose Skipped."
+                    f"Set {index + 1}: record measurements and choose Completed, or explicitly choose Skipped."
                 )
             elif status == "completed" and _missing(caps, weight, result):
                 errors[f"set_{index}"] = (
-                    f"Set {index+1}: enter every enabled measurement ({label(caps).lower()}) before marking Completed."
+                    f"Set {index + 1}: enter every enabled measurement ({label(caps).lower()}) before marking Completed."
                 )
         if f"set_{index}" in errors and caps & WEIGHT and weight is None:
-            errors.setdefault("weight", "Enter the exercise weight for the performed sets.")
+            errors.setdefault(
+                "weight", "Enter the exercise weight for the performed sets."
+            )
         rows.append(result)
     if errors:
         raise w.MeasurementError(errors)
@@ -340,31 +336,11 @@ def parse(entry, values, *, complete=False, finalize=False):
     )
 
 
-def read(db, entry, source="live"):
-    """Load immutable or draft SQL set rows; legacy values are deliberately not expanded."""
-    row = dict(entry)
-    if row.get("capabilities") is None:
-        return row
-    table = "workout_sets" if source == "live" else "historical_sets"
-    row["sets"] = [
-        dict(
-            status=r["status"],
-            actual_reps=r["actual_reps"],
-            actual_duration_seconds=r["actual_duration_seconds"],
-        )
-        for r in db.execute(
-            f"SELECT * FROM {table} WHERE entry_id=? ORDER BY set_index", (row["id"],)
-        )
-    ]
-    return row
-
-
-def insert_sets(db, entry_id, rows, source="live"):
+def insert_sets(db, entry_id, rows):
     """Write one SQL row per set; skipped measurements are actual SQL NULL values."""
-    table = "workout_sets" if source == "live" else "historical_sets"
     for index, row in enumerate(rows):
         db.execute(
-            f"INSERT INTO {table} VALUES (?,?,?,?,?)",
+            "INSERT INTO workout_sets VALUES (?,?,?,?,?)",
             (
                 entry_id,
                 index,
@@ -373,57 +349,3 @@ def insert_sets(db, entry_id, rows, source="live"):
                 row["actual_duration_seconds"],
             ),
         )
-
-
-def validate_storage(db):
-    """Read-only invariants shared by startup, candidate verification and backup/restore."""
-    from .storage import StorageError
-
-    try:
-        for table in ("exercise_defaults", "routine_exercises"):
-            for row in db.execute(f"SELECT * FROM {table}"):
-                if row["capabilities"] is None:
-                    raise ValueError("Missing current capabilities")
-                if row["measurement_type"] != "flex":
-                    if row["capabilities"] != LEGACY.get(row["measurement_type"]):
-                        raise ValueError("Legacy configuration mismatch")
-                else:
-                    configured = configuration(c.default_values(row))
-                    if configured != tuple(
-                        row[k]
-                        for k in (
-                            "measurement_type",
-                            "target_sets",
-                            "target_reps",
-                            "target_duration_seconds",
-                            "unit",
-                            "weight_meaning",
-                            "notes",
-                        )
-                    ):
-                        raise ValueError("Invalid flex configuration")
-        for source, table in (
-            ("live", "workout_entries"),
-            ("historical", "historical_entries"),
-        ):
-            for stored in db.execute(
-                f"SELECT * FROM {table} WHERE capabilities IS NOT NULL"
-            ):
-                row = read(db, stored, source)
-                complete = (
-                    source == "historical"
-                    or db.execute(
-                        "SELECT status FROM workout_sessions WHERE id=?",
-                        (row["session_id"],),
-                    ).fetchone()[0]
-                    == "completed"
-                )
-                validate(
-                    row, row["actual_weight_tenths_lb"], row["sets"], complete=complete
-                )
-        from .body_weight import verify_audits
-        verify_audits(db)
-    except (ValueError, TypeError, KeyError, c.ValidationError) as error:
-        raise StorageError(
-            "Unified set/body-weight consistency validation failed."
-        ) from error

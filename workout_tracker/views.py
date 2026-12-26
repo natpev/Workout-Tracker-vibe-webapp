@@ -48,7 +48,7 @@ def protect_forms():
 @bp.app_context_processor
 def form_helpers():
     """Expose token generation and routine conflict checks to Jinja forms."""
-    from .basis import label as basis_label
+    from .measurement_rules import label as basis_label
     from .measurements import mask,label
     from .workouts import count_performed
     def has_capability(item,bit):

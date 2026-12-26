@@ -13,6 +13,7 @@ import sqlite3
 from uuid import NAMESPACE_URL, uuid5
 
 from . import configuration_protection as protection, archive_history as history, measurements
+from .archive_measurements import LEGACY
 from .native_schema import OBJECTS
 from .normalized_history import derive
 from .storage import StorageError
@@ -244,7 +245,7 @@ def project(db, report):
                 data, origins = measurement(result, draft)
                 sets = data.pop("sets")
                 if entry["capabilities"] is None:
-                    entry["capabilities"] = measurements.LEGACY[
+                    entry["capabilities"] = LEGACY[
                         result["measurement_type"]
                     ]
                     totals["legacy_draft" if draft else "legacy_completed"] += 1

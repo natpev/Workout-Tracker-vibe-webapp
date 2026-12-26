@@ -58,6 +58,7 @@ def logical_check_connection(db,version):
     # Preparation JSON is durable data too. Verify typed targets and owner
     # references, and ensure saved historical prescriptions equal that form.
     from . import catalog as c
+    from .archive_measurements import configure
     fields=('exercise_id','name','position','measurement_type','target_sets','target_reps','target_duration_seconds','unit','weight_meaning','notes')
     for form in db.execute('SELECT * FROM historical_forms'):
         snapshots=json.loads(form['snapshots_json'])
@@ -74,7 +75,7 @@ def logical_check_connection(db,version):
             duration=row['target_duration_seconds']
             if duration is not None: values.update(minutes=str(duration//60),seconds=str(duration%60))
             if row.get('capabilities') is not None:values['capabilities']=row['capabilities']
-            configured=c.configure(values)
+            configured=configure(values)
             if configured!=tuple(row[k] for k in ('measurement_type','target_sets','target_reps','target_duration_seconds','unit','weight_meaning','notes')):
                 raise StorageError('Prepared target configuration failed.')
         # Routine positions can have gaps after removals. Completion keeps
@@ -102,7 +103,7 @@ def logical_check_connection(db,version):
         from .interface_schema import validate_interface
         validate_interface(db)
     if version>=13:
-        from .measurements import validate_storage
+        from .archive_measurements import validate_storage
         validate_storage(db)
     if version>=15:
         from .normalized_history import verify

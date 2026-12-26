@@ -4,6 +4,7 @@
 Only temporary host trees and loopback ports are used. Docker images are built
 before this suite. No server credentials, live mounts or real Garmin calls exist.
 """
+from archive_inputs import catalog as source_catalog
 from archive_inputs import workouts as source_workouts
 from archive_inputs import history as source_history
 import json
@@ -285,8 +286,8 @@ def test_schema12_real_cli_upgrade_preserves_legacy_history_drafts_icons_and_aud
     from workout_tracker import catalog as c
     with database_session(root,write=True) as db:
         routine=c.create_routine(db,x['a'],'Schema 12 measurements')
-        c.add_entry(db,x['a'],routine,dict(name='Legacy actual reps',measurement_type='weight',target_sets='2',target_reps='12',weight_basis='total'))
-        c.add_entry(db,x['a'],routine,dict(name='Legacy weighted hold',measurement_type='weight_duration',target_sets='3',seconds='45',weight_basis='per_side'))
+        source_catalog.add_entry(db,x['a'],routine,dict(name='Legacy actual reps',measurement_type='weight',target_sets='2',target_reps='12',weight_basis='total'))
+        source_catalog.add_entry(db,x['a'],routine,dict(name='Legacy weighted hold',measurement_type='weight_duration',target_sets='3',seconds='45',weight_basis='per_side'))
         form=source_history.prepare(db,x['a'],routine,dict(workout_date='2020-05-01',workout_time='09:00'),'UTC')
         saved=source_history.complete_historical(db,x['a'],form,dict(weight_0='40',reps_0_0='12',reps_0_1='9',weight_1='20',seconds_1='90'))
         source_history.correct(db,x['a'],saved,dict(weight_0='42.5',reps_0_0='11',reps_0_1='8',weight_1='25',seconds_1='95',workout_date='2020-05-01',workout_time='09:00',confirm='yes',correction_revision='0'))

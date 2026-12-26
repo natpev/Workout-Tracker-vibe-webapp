@@ -1,6 +1,7 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
 """Actual legacy reps across readers and targeted, owner-bound history reads."""
 
+from archive_inputs import catalog as source_catalog
 from archive_inputs import history as source_history
 import csv
 from html import unescape
@@ -34,7 +35,7 @@ def test_migrated_repetitions_and_corrections_agree_in_all_readers(tmp_path, ver
     with database_session(root, write=True) as db:
         owner = c.create_person(db, "Test")
         routine = c.create_routine(db, owner, "Legacy")
-        item = c.add_entry(
+        item = source_catalog.add_entry(
             db,
             owner,
             routine,

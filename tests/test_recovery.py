@@ -4,6 +4,7 @@
 Failures injected at copying/validation/publication must preserve exact original
 bytes and manifests. Large histories include NULL, explicit zero and audit rows.
 """
+from archive_inputs import catalog as source_catalog
 from archive_inputs import workouts as source_workouts
 from archive_inputs import history as source_history
 import json
@@ -33,8 +34,8 @@ def populated(root,count=2):
     """Create mixed snapshot rows and a correction, including original NULL/zero."""
     with database_session(root,write=True) as db:
         person=c.create_person(db,'Synthetic recovery');routine=c.create_routine(db,person,'Mixed')
-        c.add_entry(db,person,routine,dict(name='Zero',measurement_type='weight',target_sets='3',target_reps='12'))
-        c.add_entry(db,person,routine,dict(name='Skipped',measurement_type='time',target_sets='2',minutes='0',seconds='45'))
+        source_catalog.add_entry(db,person,routine,dict(name='Zero',measurement_type='weight',target_sets='3',target_reps='12'))
+        source_catalog.add_entry(db,person,routine,dict(name='Skipped',measurement_type='time',target_sets='2',minutes='0',seconds='45'))
         for _ in range(count):
             form=source_history.prepare(db,person,routine,dict(workout_date='2020-01-01',workout_time=''),'UTC')
             workout=source_history.complete_historical(db,person,form,{'weight_0':'0'})

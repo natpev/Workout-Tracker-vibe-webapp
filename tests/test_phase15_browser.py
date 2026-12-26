@@ -3,6 +3,7 @@
 import os
 import shutil
 from threading import Thread
+from archive_inputs import workouts as source_workouts
 import pytest
 from werkzeug.serving import make_server
 from workout_tracker import create_app,workouts as w,exercise_icons as icons
@@ -14,7 +15,7 @@ pw=pytest.importorskip('playwright.sync_api')
 def ui_page(ui_data):
     x=ui_data
     with database_session(x['root'],write=True) as db:
-        draft,_=w.start(db,x['a'],x['r'],'UTC');x['draft']=draft
+        draft,_=source_workouts.start(db,x['a'],x['r'],'UTC');x['draft']=draft
         icons.update(db,x['e'],'start',SVG)
     from workout_tracker.migrations import migrate_storage
     migrate_storage(x["root"], 16)

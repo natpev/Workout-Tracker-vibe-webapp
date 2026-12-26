@@ -4,6 +4,7 @@
 Only synthetic data is written through existing services. Read-only listing and
 HTTP GET tests compare complete SQL dumps, keeping positions/audits unchanged.
 """
+from archive_inputs import catalog as source_catalog
 from archive_inputs import workouts as source_workouts
 from datetime import datetime, timezone
 import json
@@ -26,11 +27,11 @@ def routine(db, person, name):
     identity = c.create_routine(db, person, name)
     exercise = db.execute("SELECT e.id FROM exercises e JOIN exercise_defaults d ON e.id=d.exercise_id WHERE d.capabilities=3 LIMIT 1").fetchone()
     if exercise is None:
-        exercise_id = c.create_definition(db,person,"Fixture exercise",dict(
+        exercise_id = source_catalog.create_definition(db,person,"Fixture exercise",dict(
             capabilities=3,target_sets="3",target_reps="12",weight_basis="total"))
     else:
         exercise_id = exercise[0]
-    c.add_entry(db,person,identity,dict(exercise_id=exercise_id,use_library_defaults="yes"))
+    source_catalog.add_entry(db,person,identity,dict(exercise_id=exercise_id,use_library_defaults="yes"))
     return identity
 
 
@@ -175,7 +176,7 @@ def test_retained_schema3_counts_live_completion_after_upgrade(phase3_root):
     with database_session(phase3_root, write=True) as db:
         person = c.create_person(db, 'Person')
         a, z = [c.create_routine(db, person, name) for name in ("A","Z")]
-        c.add_entry(db,person,z,dict(name="Fixture exercise",measurement_type="time",target_sets="3",seconds="45"))
+        source_catalog.add_entry(db,person,z,dict(name="Fixture exercise",measurement_type="time",target_sets="3",seconds="45"))
         identity, _ = source_workouts.start(db, person, z, 'UTC')
         row = source_workouts.entries(db, person, identity)[0]
         source_workouts.finish(db, person, identity, dict(revision='0', entry_id=row['id'], current_position='0', seconds='45'))
@@ -183,7 +184,7 @@ def test_retained_schema3_counts_live_completion_after_upgrade(phase3_root):
     # Explicitly configure the synthetic timer before upgrading further.
     migrate_storage(phase3_root, 7)
     with database_session(phase3_root, write=True) as db:
-        c.update_defaults(db, person, row["exercise_id"],
+        source_catalog.update_defaults(db, person, row["exercise_id"],
                           dict(measurement_type="time", target_sets="3", seconds="45"))
     migrate_storage(phase3_root,16)
     with database_session(phase3_root) as db:

@@ -80,7 +80,7 @@ def result_cells(row):
 
 def wide_csv(db, person_id, filters, selected):
     """One row per workout with a column group for each occurrence of an exercise."""
-    from .basis import label as basis_label
+    from .measurement_rules import label as basis_label
     from .measurements import label as capability_label
     from .exercise_listing import ordering
 

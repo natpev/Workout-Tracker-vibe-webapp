@@ -1,5 +1,6 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
 """PDF/CSV/download checks use real generated files and disposable effective history."""
+from archive_inputs import catalog as source_catalog
 from archive_inputs import history as source_history
 from io import BytesIO
 from unittest.mock import patch
@@ -27,7 +28,7 @@ def seed(root):
         person = c.create_person(db, 'Example, "household"')
         routine = c.create_routine(db, person, "Routine")
         for caps in range(1, 8):
-            c.add_entry(
+            source_catalog.add_entry(
                 db,
                 person,
                 routine,

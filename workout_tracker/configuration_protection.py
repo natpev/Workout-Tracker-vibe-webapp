@@ -10,7 +10,7 @@ from .storage import StorageError
 
 def capture(db):
     """Map permanent configuration identities to semantic values across old schemas."""
-    from .measurements import LEGACY
+    from .archive_measurements import LEGACY
 
     old_factory = db.row_factory
     db.row_factory = sqlite3.Row

@@ -4,6 +4,7 @@
 Real locked transactions verify original migration files, immutable guards,
 NULL/zero, cross-person erasure, audit projection and retained routine history.
 """
+from archive_inputs import catalog as source_catalog
 from archive_inputs import workouts as source_workouts
 from archive_inputs import history as source_history
 import json
@@ -39,7 +40,7 @@ def approval(db,kind,identity,person):
 def household(db):
     """Seed two users sharing one exercise plus an unrelated timed exercise."""
     a,b,r,item=seed(db)
-    copied=c.copy_routine(db,a,r,b,'B routine')
+    copied=source_catalog.copy_routine(db,a,r,b,'B routine')
     exercise=c.entry(db,a,r,item)['exercise_id']
     return a,b,r,copied,exercise
 

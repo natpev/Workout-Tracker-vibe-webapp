@@ -5,6 +5,7 @@ Fixtures exercise native/historical chronology, append-only audit, effective
 queries, NULL/zero semantics and independence from active drafts and definitions.
 """
 
+from archive_inputs import catalog as source_catalog
 from archive_inputs import workouts as source_workouts
 from archive_inputs import history as source_history
 from datetime import datetime, timezone
@@ -21,8 +22,8 @@ def seed(db):
     """Create two synthetic people and a mixed routine with permanent exercise IDs."""
     a,b=c.create_person(db,'A'),c.create_person(db,'B')
     r=c.create_routine(db,a,'Mixed')
-    item=c.add_entry(db,a,r,dict(name='Bench',measurement_type='weight',target_sets='3',target_reps='12',weight_meaning='per dumbbell',notes='Original note'))
-    c.add_entry(db,a,r,dict(name='Plank',measurement_type='time',target_sets='3',minutes='0',seconds='45'))
+    item=source_catalog.add_entry(db,a,r,dict(name='Bench',measurement_type='weight',target_sets='3',target_reps='12',weight_meaning='per dumbbell',notes='Original note'))
+    source_catalog.add_entry(db,a,r,dict(name='Plank',measurement_type='time',target_sets='3',minutes='0',seconds='45'))
     return a,b,r,item
 
 
@@ -52,8 +53,8 @@ def test_manual_entry_preserves_draft_zero_null_and_snapshots(phase4_root):
         a,b,r,item=seed(db);draft,_=source_workouts.start(db,a,r,'UTC')
         original_draft=[dict(row) for row in source_workouts.entries(db,a,draft)]
         form=source_history.prepare(db,a,r,dict(workout_date='2020-01-02',workout_time=''), 'UTC')
-        c.update_definition(db,a,original_draft[0]['exercise_id'],'Changed','rename')
-        c.update_entry(db,a,r,item,dict(measurement_type='time',target_sets='9',minutes='1',seconds='0'))
+        source_catalog.update_definition(db,a,original_draft[0]['exercise_id'],'Changed','rename')
+        source_catalog.update_entry(db,a,r,item,dict(measurement_type='time',target_sets='9',minutes='1',seconds='0'))
         db.execute('UPDATE routines SET archived=1 WHERE id=?',(r,))
         identity=source_history.complete_historical(db,a,form,{'weight_0':'0','increase_0':'1'})
         assert source_history.complete_historical(db,a,form,{'weight_0':'99'})==identity

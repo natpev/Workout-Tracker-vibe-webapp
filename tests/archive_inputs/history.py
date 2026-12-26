@@ -43,7 +43,7 @@ def prepare(db, person_id, routine_id, values, zone):
     if not rows:
         raise c.ValidationError("Choose a routine with at least one exercise.")
     if db.execute("PRAGMA user_version").fetchone()[0] >= 13:
-        from workout_tracker.measurements import mask, configuration
+        from .catalog import mask, configuration
 
         for row in rows:
             row["capabilities"] = mask(row)
@@ -246,7 +246,7 @@ def complete_historical(db, person_id, form_id, values):
             stored,
         )
         if row.get("capabilities") is not None:
-            from workout_tracker.measurements import insert_sets
+            from .catalog import insert_sets
 
             insert_sets(db, stored[0], result["sets"], "historical")
     if db.execute("PRAGMA user_version").fetchone()[0] == 15:

@@ -10,7 +10,8 @@ the representation so neither stale results nor forged provenance pass validatio
 import json
 from .storage import StorageError
 from . import archive_history as h
-from .measurements import validate, LEGACY
+from .measurements import validate
+from .archive_measurements import LEGACY
 
 FIELDS = ("actual_weight_tenths_lb", "actual_duration_seconds", "increase_next_time")
 

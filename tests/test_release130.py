@@ -1,6 +1,7 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
 """Schema-15 normalization rehearsals use only synthetic copied databases."""
 
+from archive_inputs import catalog as source_catalog
 from archive_inputs import workouts as source_workouts
 from archive_inputs import history as source_history
 import json
@@ -43,7 +44,7 @@ def legacy(root, version=10):
             ("Plank", "time"),
             ("Hold", "weight_duration"),
         ):
-            c.add_entry(
+            source_catalog.add_entry(
                 db,
                 person,
                 routine,
@@ -431,7 +432,7 @@ def test_schema14_household_configuration_and_independent_data_are_exact(root110
     with database_session(root110, write=True) as db:
         person, routine, exercise = setup(db, sets=2)
         other = c.create_person(db, "Independent person")
-        copied = c.copy_routine(db, person, routine, other, "Independent routine")
+        copied = source_catalog.copy_routine(db, person, routine, other, "Independent routine")
         db.execute(
             "UPDATE routine_exercises SET target_sets=5,target_reps=7 WHERE routine_id=?",
             (copied,),
@@ -511,7 +512,7 @@ def test_unclassified_basis_is_not_guessed_by_measurement_conversion(tmp_path):
     with database_session(root, write=True) as db:
         person = c.create_person(db, "Unclassified")
         routine = c.create_routine(db, person, "Routine")
-        c.add_entry(
+        source_catalog.add_entry(
             db,
             person,
             routine,

@@ -1,5 +1,6 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
 """Seven capability combinations share exact per-set validation and real SQLite writes."""
+from archive_inputs import catalog as source_catalog
 from archive_inputs import workouts as source_workouts
 from archive_inputs import history as source_history
 import pytest
@@ -34,7 +35,7 @@ def test_all_capabilities_one_weight_per_exercise_and_three_set_states(
             seconds="45",
             weight_basis="total",
         )
-        item = c.add_entry(db, person, routine, values)
+        item = source_catalog.add_entry(db, person, routine, values)
         session, _ = source_workouts.start(db, person, routine, "UTC")
         row = source_workouts.entries(db, person, session)[0]
         assert row["capabilities"] == caps
@@ -90,7 +91,7 @@ def test_historical_sets_and_append_only_corrections(unified_root, caps):
     with database_session(unified_root, write=True) as db:
         person = c.create_person(db, "Past person")
         routine = c.create_routine(db, person, "Past")
-        c.add_entry(
+        source_catalog.add_entry(
             db,
             person,
             routine,
@@ -143,7 +144,7 @@ def test_effective_set_corrections_are_atomic_and_feed_every_reader(unified_root
     with database_session(unified_root, write=True) as db:
         person = c.create_person(db, "Corrections")
         routine = c.create_routine(db, person, "Routine")
-        c.add_entry(
+        source_catalog.add_entry(
             db,
             person,
             routine,
@@ -210,7 +211,7 @@ def test_invalid_sets_roll_back_and_completed_sql_rows_stay_immutable(unified_ro
     with database_session(unified_root, write=True) as db:
         person = c.create_person(db, "Guard")
         routine = c.create_routine(db, person, "Routine")
-        c.add_entry(
+        source_catalog.add_entry(
             db,
             person,
             routine,
@@ -254,7 +255,7 @@ def test_permanent_exercise_deletion_projects_new_set_audits_without_touching_bo
     from test_phase8_deletion import approval
     with database_session(unified_root,write=True) as db:
         person=c.create_person(db,'Deletion');routine=c.create_routine(db,person,'Routine')
-        items=[c.add_entry(db,person,routine,dict(name=name,capabilities=7,target_sets='2',target_reps='12',seconds='45',weight_basis='total')) for name in ('Remove','Keep')]
+        items=[source_catalog.add_entry(db,person,routine,dict(name=name,capabilities=7,target_sets='2',target_reps='12',seconds='45',weight_basis='total')) for name in ('Remove','Keep')]
         exercise=c.entry(db,person,routine,items[0])['exercise_id']
         form=source_history.prepare(db,person,routine,dict(workout_date='2020-01-02',workout_time=''),'UTC')
         values={}
@@ -277,7 +278,7 @@ def test_sql_capability_guards_reject_duplicate_actual_storage_and_false_complet
     import sqlite3
     with database_session(unified_root,write=True) as db:
         person=c.create_person(db,'SQL guards');routine=c.create_routine(db,person,'Routine')
-        c.add_entry(db,person,routine,dict(name='Weight',capabilities=1,target_sets='1',weight_basis='total'))
+        source_catalog.add_entry(db,person,routine,dict(name='Weight',capabilities=1,target_sets='1',weight_basis='total'))
         session,_=source_workouts.start(db,person,routine,'UTC');row=source_workouts.entries(db,person,session)[0]
         if db.execute("PRAGMA user_version").fetchone()[0] == 16:
             assert "actual_duration_seconds" not in row

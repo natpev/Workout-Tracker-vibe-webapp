@@ -1,5 +1,6 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
 """v1.1 synthetic data: automatic sets, immutable settings, separate Ego attempts and precision."""
+from archive_inputs import catalog as source_catalog
 from uuid import uuid4
 from unittest.mock import patch
 from decimal import Decimal
@@ -29,7 +30,7 @@ def setup(db, caps=3, sets=3):
     """One person/routine/exercise with intentionally non-generic defaults."""
     person = c.create_person(db, "Synthetic A")
     routine = c.create_routine(db, person, "Routine")
-    item = c.add_entry(
+    item = source_catalog.add_entry(
         db,
         person,
         routine,
@@ -194,7 +195,7 @@ def test_migration_preserves_custom_configurations_and_rounds_garmin_audited(tmp
         for index, (sets, reps, caps) in enumerate(
             ((2, 15, 3), (3, 12, 3), (4, 8, 3), (2, 15, 4), (2, 15, 7))
         ):
-            c.add_entry(
+            source_catalog.add_entry(
                 db,
                 person,
                 routine,
@@ -209,12 +210,12 @@ def test_migration_preserves_custom_configurations_and_rounds_garmin_audited(tmp
                     weight_basis="per_side",
                 ),
             )
-        copied = c.copy_routine(db, person, routine, other, "Independent")
+        copied = source_catalog.copy_routine(db, person, routine, other, "Independent")
         custom = db.execute(
             "SELECT id FROM routine_exercises WHERE routine_id=? ORDER BY position LIMIT 1",
             (copied,),
         ).fetchone()[0]
-        c.update_entry(
+        source_catalog.update_entry(
             db,
             other,
             copied,

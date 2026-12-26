@@ -102,7 +102,7 @@ def start(db, person_id, routine_id, zone):
     for position, row in enumerate(rows):
         unified = db.execute("PRAGMA user_version").fetchone()[0] >= 13
         if unified:
-            from workout_tracker.measurements import mask, configuration
+            from .catalog import mask, configuration
 
             row = dict(row)
             row["capabilities"] = mask(row)
@@ -168,7 +168,7 @@ def start(db, person_id, routine_id, zone):
             values,
         )
         if unified:
-            from workout_tracker.measurements import insert_sets
+            from .catalog import insert_sets
 
             insert_sets(
                 db,
@@ -323,7 +323,9 @@ def finish(db, person_id, session_id, values):
 
         for row in rows:
             if row.get("capabilities") is not None:
-                finalize_draft(db, row)
+                # Schema 13 predates weight-only Done checkboxes.
+                has_checks = db.execute("PRAGMA user_version").fetchone()[0] >= 14
+                finalize_draft(db, row, checked_sets=None if has_checks else set())
         rows = entries(db, person_id, session_id)
     for row in rows:
         if row.get("capabilities") is not None:

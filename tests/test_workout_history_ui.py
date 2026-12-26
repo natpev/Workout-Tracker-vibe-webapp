@@ -4,6 +4,7 @@
 No production paths are read. Services retain full timestamps even though normal
 HTML omits zone names; deliberate diagnostics still expose them for inspection.
 """
+from archive_inputs import catalog as source_catalog
 import pytest
 from workout_tracker import create_app,catalog as c,history as h
 from workout_tracker.storage import database_session
@@ -24,8 +25,8 @@ def ui_data(phase11_root):
         for values in (dict(name='Bench',capabilities=3,target_sets='3',target_reps='12',weight_basis='per_side'),
                        dict(name='Plank',capabilities=4,target_sets='2',seconds='45'),
                        dict(name='Carry',capabilities=5,target_sets='1',seconds='360',weight_basis='total')):
-            c.add_entry(db,a,r,values)
-        c.add_entry(db,a,r,dict(name='Cooldown',capabilities=4,target_sets='1',seconds='30'))
+            source_catalog.add_entry(db,a,r,values)
+        source_catalog.add_entry(db,a,r,dict(name='Cooldown',capabilities=4,target_sets='1',seconds='30'))
         form=h.prepare(db,a,r,dict(workout_date='2020-11-01',workout_time='01:30',fold='1'),ZONE)
         values = dict(weight_0="40.99", increase_0="1", increase_1="1",
                       weight_2="20", increase_2="1", status_3_0="skipped")

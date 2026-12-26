@@ -6,6 +6,7 @@ containers. No host ports or network are enabled; HTTP checks run inside them.
 Set WORKOUT_CONTAINER_TESTS=1 after building workout-tracker:phase8-review.
 """
 
+from archive_inputs import catalog as source_catalog
 from archive_inputs import history as source_history
 import hashlib
 import json
@@ -176,7 +177,7 @@ def test_schema3_draft_survives_container_replacement(phase3_root):
     with database_session(phase3_root,write=True) as db:
         person=c.create_person(db,'Workout container fixture')
         routine=c.create_routine(db,person,'Fixture routine')
-        c.add_entry(db,person,routine,dict(name='Bench',capabilities=3,weight_basis='total',target_sets='3',target_reps='12'))
+        source_catalog.add_entry(db,person,routine,dict(name='Bench',capabilities=3,weight_basis='total',target_sets='3',target_reps='12'))
     originals={p:p.read_bytes() for p in (phase3_root/'data').glob('schema-[12]-*.sqlite3')}
     session_path=None
     for iteration in range(2):
@@ -223,7 +224,7 @@ def test_history_correction_survives_container_replacement(phase4_root):
     migrate_storage(phase4_root,9)
     with database_session(phase4_root,write=True) as db:
         person=c.create_person(db,'History container fixture');routine=c.create_routine(db,person,'Past workout')
-        item=c.add_entry(db,person,routine,dict(name='Bench',measurement_type='weight',weight_basis='total',target_sets='3',target_reps='12'))
+        item=source_catalog.add_entry(db,person,routine,dict(name='Bench',measurement_type='weight',weight_basis='total',target_sets='3',target_reps='12'))
         exercise=c.entry(db,person,routine,item)['exercise_id']
         form=source_history.prepare(db,person,routine,dict(workout_date='2020-01-01',workout_time=''),'UTC')
         identity=source_history.complete_historical(db,person,form,{'weight_0':'40.99'})

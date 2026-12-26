@@ -1,5 +1,6 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
 """Shared capabilities/defaults copy independently; permanent basis cannot be bypassed."""
+from archive_inputs import catalog as source_catalog
 import pytest
 from workout_tracker import catalog as c,defaults_views as defaults
 from workout_tracker.storage import database_session
@@ -11,9 +12,9 @@ def test_defaults_copies_and_personal_apply_keep_settings_independent(unified_ro
     """Copying reuses identity/capabilities, not configuration objects or measurements."""
     with database_session(unified_root,write=True) as db:
         a=c.create_person(db,'A');other=c.create_person(db,'B');routine=c.create_routine(db,a,'Source')
-        item=c.add_entry(db,a,routine,dict(name='Shared',capabilities=caps,target_sets='2',target_reps='12',seconds='45',weight_basis='per_side'))
+        item=source_catalog.add_entry(db,a,routine,dict(name='Shared',capabilities=caps,target_sets='2',target_reps='12',seconds='45',weight_basis='per_side'))
         exercise=c.entry(db,a,routine,item)['exercise_id']
-        copied=c.copy_routine(db,a,routine,other,'Copy')
+        copied=source_catalog.copy_routine(db,a,routine,other,'Copy')
         foreign=db.execute('SELECT * FROM routine_exercises WHERE routine_id=?',(copied,)).fetchone()
         assert foreign['exercise_id']==exercise and foreign['capabilities']==caps and foreign['target_sets']==2
         values=dict(c.default_values(c.exercise_defaults(db,a,exercise)),name='Renamed',target_sets='3',target_reps='9',seconds='60')
@@ -23,13 +24,13 @@ def test_defaults_copies_and_personal_apply_keep_settings_independent(unified_ro
         defaults.save(db,a,exercise,values,True,confirmed_type_change=True)
         assert c.entry(db,a,routine,item)['target_sets']==3
         assert c.entry(db,other,copied,foreign['id'])['target_sets']==2
-        assert c.definition(db,a,exercise)['name']=='Renamed'
+        assert source_catalog.definition(db,a,exercise)['name']=='Renamed'
         assert not db.execute('SELECT 1 FROM workout_sessions').fetchone()
         if caps&1:
             disabled=dict(values,capabilities=2,measurement_type='flex',weight_basis='per_side')
-            c.update_defaults(db,a,exercise,disabled,confirmed_type_change=True)
+            source_catalog.update_defaults(db,a,exercise,disabled,confirmed_type_change=True)
             bad=dict(values,weight_basis='total')
-            with pytest.raises(c.ValidationError,match='permanent'):c.update_defaults(db,a,exercise,bad,confirmed_type_change=True)
+            with pytest.raises(c.ValidationError,match='permanent'):source_catalog.update_defaults(db,a,exercise,bad,confirmed_type_change=True)
             if db.execute("PRAGMA user_version").fetchone()[0] == 16:
                 assert c.exercise_defaults(db,a,exercise)["weight_basis"]=="per_side"
             else:

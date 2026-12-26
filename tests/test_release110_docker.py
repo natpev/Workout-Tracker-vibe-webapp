@@ -1,5 +1,6 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
 """Real image/CLI/SQLite rehearsals; only disposable mounted synthetic records."""
+from archive_inputs import catalog as source_catalog
 from archive_inputs import workouts as source_workouts
 import os
 import json
@@ -42,7 +43,7 @@ def seed(tmp_path):
     root=tmp_path / 'storage';initialize_storage(root);migrate_storage(root,13)
     with database_session(root,write=True) as db:
         person=c.create_person(db,'Container person');routine=c.create_routine(db,person,'Container routine')
-        entry=c.add_entry(db,person,routine,dict(name='Preserved exercise',measurement_type='flex',capabilities=3,target_sets='2',target_reps='15',weight_basis='per_side'))
+        entry=source_catalog.add_entry(db,person,routine,dict(name='Preserved exercise',measurement_type='flex',capabilities=3,target_sets='2',target_reps='15',weight_basis='per_side'))
         exercise=c.entry(db,person,routine,entry)['exercise_id']
         form=h.prepare(db,person,routine,dict(workout_date='2020-01-01',workout_time='08:00'),'UTC')
         h.complete_historical(db,person,form,dict(weight_0='40',reps_0_0='15',status_0_0='completed',status_0_1='skipped'))

@@ -50,27 +50,27 @@ Ensure standalone migration also has a verified backup and a durable failure rep
 
 | Case | Requirement | Status |
 | --- | --- | --- |
-| 1 | Completed legacy entries to native sets with recorded zero and internal prescription provenance | Candidate implementation, broader verification pending |
-| 2 | Recorded legacy duration on each applicable set with separate targets | Candidate implementation, broader verification pending |
-| 3 | No recorded weight means skipped legacy weight sets with NULL actuals | Candidate implementation, broader verification pending |
-| 4 | Remove discarded sessions and associations only | Candidate implementation, broader verification pending |
-| 5 | Convert defaults and routine overrides to capabilities with exact semantic comparison | Candidate implementation, broader verification pending |
-| 6 | Submitted form evidence and verified unused-form deletion | Candidate implementation, broader verification pending |
-| 7 | Native correction revisions, effective values and original evidence | Candidate implementation, broader verification pending |
-| 8 | Materialize effective basis and corrected weights exactly once, retain assignments | Candidate implementation, broader verification pending |
-| 9 | Drop Weight Meaning columns and active usage including Ego | Candidate implementation, broader verification pending |
-| 10 | Replace normalized sidecars with native sets | Candidate implementation, broader verification pending |
-| 11 | Merge manual and live workouts exactly once with verified mappings | Candidate implementation, broader verification pending |
-| 12 | Preserve resumable draft, partial results, NULLs and navigation | Candidate implementation, broader verification pending |
-| 13 | Retire stored forms and preserve atomic manual entry and retries | Candidate implementation, broader verification pending |
-| 14 | Repoint registry references and remove registry | Candidate implementation, broader verification pending |
-| 15 | Remove exercise-level reps, duration and requirement fields | Candidate implementation, broader verification pending |
-| 16 | Remove measurement type from active storage and use capabilities throughout | Candidate implementation, broader verification pending |
-| 17 | Required local workout date and nullable occurrence, preserve other timestamps | Candidate implementation, broader verification pending |
-| 18 | Permanent basis in defaults including disabled Weight | Candidate implementation, broader verification pending |
-| 19 | Remove runtime compatibility paths, retain explicit upgrade tooling | In progress, CSV now native-only |
-| 20 | Candidate verification and permanent report including failures | Candidate implementation, broader verification pending |
-| 21 | Remove prompt, nonblocking Garmin with shared 12-hour attempt gate, dated summary weight | Runtime implemented, regression checks pending |
+| 1 | Completed legacy entries to native sets with recorded zero and internal prescription provenance | Implemented, synthetic checks passed before final service cleanup |
+| 2 | Recorded legacy duration on each applicable set with separate targets | Implemented, synthetic checks passed before final service cleanup |
+| 3 | No recorded weight means skipped legacy weight sets with NULL actuals | Implemented, synthetic checks passed before final service cleanup |
+| 4 | Remove discarded sessions and associations only | Implemented, synthetic checks passed before final service cleanup |
+| 5 | Convert defaults and routine overrides to capabilities with exact semantic comparison | Implemented, synthetic checks passed before final service cleanup |
+| 6 | Submitted form evidence and verified unused-form deletion | Implemented, synthetic checks passed before final service cleanup |
+| 7 | Native correction revisions, effective values and original evidence | Implemented, synthetic checks passed before final service cleanup |
+| 8 | Materialize effective basis and corrected weights exactly once, retain assignments | Implemented, synthetic checks passed before final service cleanup |
+| 9 | Drop Weight Meaning columns and active usage including Ego | Implemented, synthetic checks passed before final service cleanup |
+| 10 | Replace normalized sidecars with native sets | Implemented, synthetic checks passed before final service cleanup |
+| 11 | Merge manual and live workouts exactly once with verified mappings | Implemented, synthetic checks passed before final service cleanup |
+| 12 | Preserve resumable draft, partial results, NULLs and navigation | Implemented, synthetic checks passed before final service cleanup |
+| 13 | Retire stored forms and preserve atomic manual entry and retries | Implemented, synthetic checks passed before final service cleanup |
+| 14 | Repoint registry references and remove registry | Implemented, synthetic checks passed before final service cleanup |
+| 15 | Remove exercise-level reps, duration and requirement fields | Implemented, synthetic checks passed before final service cleanup |
+| 16 | Remove measurement type from active storage and use capabilities throughout | Implemented, synthetic checks passed before final service cleanup |
+| 17 | Required local workout date and nullable occurrence, preserve other timestamps | Implemented, synthetic checks passed before final service cleanup |
+| 18 | Permanent basis in defaults including disabled Weight | Implemented, synthetic checks passed before final service cleanup |
+| 19 | Remove runtime compatibility paths, retain explicit upgrade tooling | Native services in place, full CI rerun pending |
+| 20 | Candidate verification and permanent report including failures | Implemented, synthetic checks passed before final service cleanup |
+| 21 | Remove prompt, nonblocking Garmin with shared 12-hour attempt gate, dated summary weight | Implemented, synthetic gate, overlap and summary checks passed |
 
 ## Affected areas and outstanding checks
 
@@ -351,3 +351,20 @@ upgrade switch call the current service on schema 16. The broader run
 exposed six fixture setup failures. After fixing their old-schema seeding
 and collision injection, all 79 tests in the affected suites passed. Next
 separate the old configuration fixtures and run all three CI jobs again.
+
+### Capability-only services and CI correction
+
+Case 19. The current catalog uses capabilities and permanent defaults.
+Pre-16 record builders now live only in tests/archive_inputs. Archive
+configuration and historical audit readers still validate backup and
+candidate sources. Live Finish reads Done indices once per weight-only
+exercise. Artwork queries expect the verified current schema.
+
+A preliminary backend run passed 958 checks with one schema 7 fixture
+calling the current writer. That test now passes after fixing the fixture.
+The Chromium job on 7a50ce3 failed 16 cases and passed 169. The failures
+used schema 13 with a schema 16 worker. The shared browser setup now runs
+the candidate migration after seeding, retaining both fixture variants.
+Two earlier draft setups also use the old test-only writer before upgrade.
+Recheck full branch CI and review release documents and migration evidence
+before removing this checkpoint. No main merge or deployment yet.

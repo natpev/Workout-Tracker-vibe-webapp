@@ -4,6 +4,7 @@
 Phase 13 SQL is a frozen synthetic fixture, not a retained conversion writer.
 Every database is disposable; no production storage or configuration is accessed.
 """
+from archive_inputs import catalog as source_catalog
 from archive_inputs import workouts as source_workouts
 from archive_inputs import history as source_history
 import json
@@ -103,10 +104,10 @@ def test_service_lock_rejects_crafted_changes(basis_data,operation,changes):
     with database_session(x['root'],write=True) as db:
         values=settings(db,x,**changes);before=dump(db)
         with pytest.raises(c.ValidationError,match='[Ll]ocked|permanent'):
-            if operation=='defaults':c.update_defaults(db,x['a'],x['e'],values)
+            if operation=='defaults':source_catalog.update_defaults(db,x['a'],x['e'],values)
             else:
                 row=db.execute('SELECT id FROM routine_exercises WHERE routine_id=? ORDER BY position',(x['r'],)).fetchone()
-                c.update_entry(db,x['a'],x['r'],row[0],values)
+                source_catalog.update_entry(db,x['a'],x['r'],row[0],values)
         assert dump(db)==before
 
 
@@ -116,7 +117,7 @@ def test_creation_requires_explicit_basis(basis_data,basis):
     with database_session(x['root'],write=True) as db:
         values=dict(measurement_type='weight',target_sets='3',target_reps='12')
         if basis is not None:values['weight_basis']=basis
-        with pytest.raises(c.ValidationError):c.create_definition(db,x['a'],'New',values)
+        with pytest.raises(c.ValidationError):source_catalog.create_definition(db,x['a'],'New',values)
         assert not db.execute("SELECT 1 FROM exercises WHERE name='New'").fetchone()
 
 
@@ -126,8 +127,8 @@ def test_creation_permanent_modes_and_inheritance(basis_data,basis,kind):
     x=basis_data
     with database_session(x['root'],write=True) as db:
         values=dict(measurement_type=kind,target_sets='5',target_reps='12',seconds='45',weight_basis=basis)
-        exercise=c.create_definition(db,x['a'],'New',values)
-        added=c.add_entry(db,x['other'],x['rb'],dict(exercise_id=exercise,use_library_defaults='yes'))
+        exercise=source_catalog.create_definition(db,x['a'],'New',values)
+        added=source_catalog.add_entry(db,x['other'],x['rb'],dict(exercise_id=exercise,use_library_defaults='yes'))
         assert c.entry(db,x['other'],x['rb'],added)['weight_basis']==('not_configured' if kind=='time' else basis)
 
 
@@ -136,10 +137,10 @@ def test_unclassified_migration_preserves_original(tmp_path,table):
     x=legacy_fixture(tmp_path)
     with database_session(x['root'],write=True) as db:
         # Fixtures only: a new unclassified identity requires no old audit rewrite.
-        e=c.create_definition(db,x['a'],'Unclassified',dict(measurement_type='weight',target_sets='3',target_reps='12'))
+        e=source_catalog.create_definition(db,x['a'],'Unclassified',dict(measurement_type='weight',target_sets='3',target_reps='12'))
         if table!='exercise_defaults':
-            c.update_defaults(db,x['a'],e,dict(measurement_type='weight',target_sets='3',target_reps='12',weight_basis='total'))
-            c.add_entry(db,x['other'],x['rb'],dict(exercise_id=e,measurement_type='weight',target_sets='3',target_reps='12'))
+            source_catalog.update_defaults(db,x['a'],e,dict(measurement_type='weight',target_sets='3',target_reps='12',weight_basis='total'))
+            source_catalog.add_entry(db,x['other'],x['rb'],dict(exercise_id=e,measurement_type='weight',target_sets='3',target_reps='12'))
             if table=='workout_entries':
                 source_workouts.start(db,x['other'],x['rb'],'UTC')
                 db.execute("UPDATE routine_exercises SET weight_basis='total' WHERE exercise_id=?",(e,))
@@ -279,13 +280,13 @@ def seed8(root):
     """Make realistic live/manual/combined/NULL/zero/corrected shared identities."""
     with database_session(root,write=True) as db:
         a=c.create_person(db,'A');other=c.create_person(db,'B')
-        e=c.create_definition(db,a,'Shared carry',dict(measurement_type='weight',target_sets='3',target_reps='12',weight_meaning='old free text',notes='Keep defaults'))
+        e=source_catalog.create_definition(db,a,'Shared carry',dict(measurement_type='weight',target_sets='3',target_reps='12',weight_meaning='old free text',notes='Keep defaults'))
         r=c.create_routine(db,a,'Weight routine')
-        c.add_entry(db,a,r,dict(exercise_id=e,use_library_defaults='yes'))
-        c.add_entry(db,a,r,dict(name='Plank',measurement_type='time',target_sets='2',seconds='45'))
-        rb=c.copy_routine(db,a,r,other,'B copy')
+        source_catalog.add_entry(db,a,r,dict(exercise_id=e,use_library_defaults='yes'))
+        source_catalog.add_entry(db,a,r,dict(name='Plank',measurement_type='time',target_sets='2',seconds='45'))
+        rb=source_catalog.copy_routine(db,a,r,other,'B copy')
         rc=c.create_routine(db,a,'Combined routine')
-        c.add_entry(db,a,rc,dict(exercise_id=e,measurement_type='weight_duration',target_sets='2',seconds='60',weight_meaning='legacy hold',notes='Historical prescription'))
+        source_catalog.add_entry(db,a,rc,dict(exercise_id=e,measurement_type='weight_duration',target_sets='2',seconds='60',weight_meaning='legacy hold',notes='Historical prescription'))
         first,form=manual(db,a,r,'2020-01-01',weight_0='25',seconds_1='45',increase_0='1')
         source_history.correct(db,a,first,correction_payload(db,a,first,weight_0='50'))
         combined,_=manual(db,a,rc,'2020-01-02',weight_0='50',seconds_0='90')
@@ -294,7 +295,7 @@ def seed8(root):
         foreign,_=manual(db,other,rb,'2020-01-01',weight_0='40')
         live,_=source_workouts.start(db,a,r,'UTC');parent=w.session(db,a,live);entry=source_workouts.entries(db,a,live)[0]
         source_workouts.finish(db,a,live,dict(revision=str(parent['revision']),entry_id=entry['id'],current_position='0',weight='40'))
-        removed=c.copy_routine(db,a,r,a,'Removed routine')
+        removed=source_catalog.copy_routine(db,a,r,a,'Removed routine')
         retained,_=manual(db,a,removed,'2020-01-05',weight_0='40')
         # The archived source includes a routine already absent at upgrade.
         db.execute("DELETE FROM routine_exercises WHERE routine_id=?", (removed,))
@@ -311,8 +312,8 @@ def test_manual_history_and_csv_effective_reps(basis_data,kind):
     x=basis_data
     with database_session(x['root'],write=True) as db:
         r=c.create_routine(db,x['a'],'Manual routine')
-        e=c.create_definition(db,x['a'],'Manual exercise',dict(measurement_type=kind,target_sets='2',target_reps='12',seconds='45',weight_basis='total'))
-        c.add_entry(db,x['a'],r,dict(exercise_id=e,use_library_defaults='yes'))
+        e=source_catalog.create_definition(db,x['a'],'Manual exercise',dict(measurement_type=kind,target_sets='2',target_reps='12',seconds='45',weight_basis='total'))
+        source_catalog.add_entry(db,x['a'],r,dict(exercise_id=e,use_library_defaults='yes'))
         prepared=source_history.prepare(db,x['a'],r,dict(workout_date='2020-03-01',workout_time=''),'UTC')
         raw=dict(weight_0='40' if kind!='time' else '',seconds_0='60' if kind!='weight' else '',reps_0_0='12',reps_0_1='10')
         identity=source_history.complete_historical(db,x['a'],prepared,raw)
@@ -471,7 +472,7 @@ def test_schema10_routine_copy_retains_independent_original_configuration(basis_
         # Model grandfathered routine text distinct from the shared Library preset.
         db.execute("UPDATE routine_exercises SET weight_meaning='legacy hold' WHERE routine_id=? AND exercise_id=?",(source,x['e']))
         before=[dict(row) for row in db.execute('SELECT * FROM routine_exercises WHERE routine_id=? ORDER BY position',(source,))]
-        copied=c.copy_routine(db,x['a'],source,x['other'],'Independent source copy')
+        copied=source_catalog.copy_routine(db,x['a'],source,x['other'],'Independent source copy')
         after=[dict(row) for row in db.execute('SELECT * FROM routine_exercises WHERE routine_id=? ORDER BY position',(copied,))]
         for old,new in zip(before,after):
             assert {k:v for k,v in old.items() if k not in ('id','person_id','routine_id')}=={k:v for k,v in new.items() if k not in ('id','person_id','routine_id')}

@@ -4,6 +4,7 @@
 All paths and environment selectors are synthetic. No command reaches a server,
 real Docker daemon or GitHub. Distinct tests exercise the restricted Unix API.
 """
+from archive_inputs import catalog as source_catalog
 from archive_inputs import history as source_history
 import hashlib
 import importlib.util
@@ -86,8 +87,8 @@ def fixture(tmp_path,schema=5):
             basis.update(capabilities=3)
         if schema < 16:
             basis.update(measurement_type='weight')
-        c.add_entry(db,a,r,dict(name='Zero',target_sets='3',target_reps='12',**basis))
-        c.add_entry(db,a,r,dict(name='Skip',target_sets='3',target_reps='12',**basis))
+        source_catalog.add_entry(db,a,r,dict(name='Zero',target_sets='3',target_reps='12',**basis))
+        source_catalog.add_entry(db,a,r,dict(name='Skip',target_sets='3',target_reps='12',**basis))
         form=source_history.prepare(db,a,r,dict(workout_date='2020-01-01',workout_time=''),'UTC')
         fields={'weight_0':'0','reps_0_0':'12','reps_0_1':'12','reps_0_2':'12'}
         if schema>=13:

@@ -1,6 +1,8 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
 """Chromium regressions for typing through delayed acknowledgments on disposable drafts."""
 
+from archive_inputs import catalog as source_catalog
+from archive_inputs import workouts as source_workouts
 import pytest
 
 from workout_tracker import catalog, workouts
@@ -19,13 +21,13 @@ def unified_root(ui_root):
         person = catalog.create_person(db, "Legacy")
         routine = catalog.create_routine(db, person, "Timed")
         for name in ("First", "Second"):
-            catalog.add_entry(
+            source_catalog.add_entry(
                 db,
                 person,
                 routine,
                 dict(name=name, measurement_type="time", target_sets="1", seconds="45"),
             )
-        workouts.start(db, person, routine, "UTC")
+        source_workouts.start(db, person, routine, "UTC")
     migrate_storage(ui_root, 16)
     return ui_root
 

@@ -1,6 +1,7 @@
 # SHAMELESSLY VIBE-CODED — AI-generated with minimal human supervision. Review before trusting.
 """Exercise real released storage and activation on disposable databases."""
 
+from archive_inputs import catalog as source_catalog
 from archive_inputs import workouts as source_workouts
 from archive_inputs import history as source_history
 import json
@@ -35,7 +36,7 @@ def test_verified_form_counts_and_zeroes(tmp_path):
         person = catalog.create_person(db, "Synthetic")
         routine = catalog.create_routine(db, person, "Mixed")
         for i in range(7):
-            catalog.add_entry(
+            source_catalog.add_entry(
                 db,
                 person,
                 routine,
@@ -241,7 +242,7 @@ def test_approved_scale_rehearsal(tmp_path):
         ids = []
         for i in range(19):
             ids.append(
-                catalog.create_definition(
+                source_catalog.create_definition(
                     db,
                     owner,
                     f"Movement {i}",
@@ -259,7 +260,7 @@ def test_approved_scale_rehearsal(tmp_path):
             routine = catalog.create_routine(db, owner, f"Group {n}")
             routines.append(routine)
             for i in indexes:
-                catalog.add_entry(
+                source_catalog.add_entry(
                     db,
                     owner,
                     routine,
@@ -527,7 +528,7 @@ def test_overlapping_identifiers_and_partial_draft(tmp_path):
         person = catalog.create_person(db, "Example")
         routine = catalog.create_routine(db, person, "Plan")
         for i in range(2):
-            catalog.add_entry(
+            source_catalog.add_entry(
                 db,
                 person,
                 routine,
@@ -657,7 +658,7 @@ def test_assignment_and_revision_scale(tmp_path):
             target_sets="2",
             target_reps="15",
         )
-        item = catalog.add_entry(db, person, routine, config)
+        item = source_catalog.add_entry(db, person, routine, config)
         exercise = catalog.entry(db, person, routine, item)["exercise_id"]
         ids = [
             manual(db, person, routine, "2020-02-29", weight_0="40")[0]

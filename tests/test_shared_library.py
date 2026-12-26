@@ -4,6 +4,7 @@
 Tests use only temporary roots. Exact old table cells, NULLs, audit chains and
 original file bytes are checked around explicit candidate migration.
 """
+from archive_inputs import catalog as source_catalog
 from archive_inputs import workouts as source_workouts
 from archive_inputs import history as source_history
 import json
@@ -58,7 +59,7 @@ def test_populated_schema4_migration_preserves_every_value_and_draft(phase4_root
     root=phase4_root
     with database_session(root,write=True) as db:
         a,b,r,item=seed(db)
-        copied=c.copy_routine(db,a,r,b,'Old copy')
+        copied=source_catalog.copy_routine(db,a,r,b,'Old copy')
         identity,_=manual(db,a,r,'2020-01-01',weight_0='0')
         source_history.correct(db,a,identity,correction_payload(db,a,identity,weight_0='40.99',increase_0='1'))
         manual(db,b,copied,'2020-01-02',weight_0='20',minutes_1='0',seconds_1='45')
@@ -67,7 +68,7 @@ def test_populated_schema4_migration_preserves_every_value_and_draft(phase4_root
         e=source_workouts.entries(db,b,native)[0]
         source_workouts.finish(db,b,native,dict(revision='0',entry_id=e['id'],current_position='0',weight='0'))
         draft,_=source_workouts.start(db,a,r,'UTC')
-        extra=c.create_definition(db,b,'Archived');c.update_definition(db,b,extra,None,'archive')
+        extra=source_catalog.create_definition(db,b,'Archived');source_catalog.update_definition(db,b,extra,None,'archive')
         before=cells(db)
         triggers=dict(db.execute("SELECT name,sql FROM sqlite_schema WHERE type='trigger'"))
     original=selected(root);original_bytes=original.read_bytes();mtime=original.stat().st_mtime_ns
@@ -83,9 +84,9 @@ def test_populated_schema4_migration_preserves_every_value_and_draft(phase4_root
         assert dict(db.execute("SELECT name,sql FROM sqlite_schema WHERE type='trigger'"))==triggers
         assert w.active(db,a)['id']==draft and source_workouts.entries(db,a,draft)[0]['actual_weight_tenths_lb'] is None
         assert source_history.effective(db,a,identity)[1][0]['actual_weight_tenths_lb']==409
-        benches=[row for row in c.definitions(db,a) if row['name']=='Bench']
+        benches=[row for row in source_catalog.definitions(db,a) if row['name']=='Bench']
         assert len(benches)==2 and benches[0]['id']!=benches[1]['id']
-        assert {row['id'] for row in c.definitions(db,a)}=={row['id'] for row in c.definitions(db,b)}
+        assert {row['id'] for row in source_catalog.definitions(db,a)}=={row['id'] for row in source_catalog.definitions(db,b)}
         assert db.execute('PRAGMA foreign_key_check').fetchall()==[]
         with pytest.raises(sqlite3.IntegrityError): db.execute("UPDATE workout_entries SET name='bad' WHERE session_id=?",(native,))
     # Old schema backups remain retained, but cannot silently downgrade schema 5.
@@ -204,9 +205,9 @@ def test_typed_ordered_copy_cross_owner_backup_and_atomic_failure(library_root):
     with database_session(root,write=True) as db:
         a,b=c.create_person(db,'A'),c.create_person(db,'B')
         r=c.create_routine(db,a,'Mixed')
-        c.add_entry(db,a,r,weight());c.add_entry(db,a,r,timed())
+        source_catalog.add_entry(db,a,r,weight());source_catalog.add_entry(db,a,r,timed())
         before=[dict(row) for row in db.execute('SELECT * FROM routine_exercises WHERE routine_id=? ORDER BY position',(r,))]
-        copied=c.copy_routine(db,a,r,b,'B mixed')
+        copied=source_catalog.copy_routine(db,a,r,b,'B mixed')
         after=[dict(row) for row in db.execute('SELECT * FROM routine_exercises WHERE routine_id=? ORDER BY position',(copied,))]
         fields=('exercise_id','position','measurement_type','target_sets','target_reps','target_duration_seconds','unit','weight_meaning','notes')
         assert [tuple(row[k] for k in fields) for row in before]==[tuple(row[k] for k in fields) for row in after]
@@ -216,7 +217,7 @@ def test_typed_ordered_copy_cross_owner_backup_and_atomic_failure(library_root):
         entry=source_workouts.entries(db,b,draft)[0]
         source_workouts.update(db,b,draft,dict(revision='0',entry_id=entry['id'],current_position='0',weight='42.56'))
         counts={table:db.execute(f'SELECT count(*) FROM {table}').fetchone()[0] for table in ('routines','routine_exercises','exercises','workout_sessions','historical_entries')}
-    original_add=c.add_entry;calls=0
+    original_add=source_catalog.add_entry;calls=0
     def fail_second(*args,**kwargs):
         """Fail after the first copied item to prove the parent and item roll back."""
         nonlocal calls
@@ -225,7 +226,7 @@ def test_typed_ordered_copy_cross_owner_backup_and_atomic_failure(library_root):
         return original_add(*args,**kwargs)
     with pytest.raises(RuntimeError):
         with database_session(root,write=True) as db:
-            with patch.object(c,'add_entry',side_effect=fail_second): c.copy_routine(db,a,r,b,'Broken')
+            with patch.object(source_catalog,'add_entry',side_effect=fail_second): source_catalog.copy_routine(db,a,r,b,'Broken')
     with database_session(root) as db:
         assert all(db.execute(f'SELECT count(*) FROM {table}').fetchone()[0]==count for table,count in counts.items())
     # Historical JSON can reference an exercise registered by another person;
@@ -240,11 +241,11 @@ def test_typed_ordered_copy_cross_owner_backup_and_atomic_failure(library_root):
         # that person is archived. Only retiring all referencing routines allows it.
         c.update_person(db,b,None,'archive')
         db.execute('UPDATE routines SET archived=1 WHERE id=?',(r,))
-        with pytest.raises(c.ValidationError): c.update_definition(db,a,before[0]['exercise_id'],None,'archive')
+        with pytest.raises(c.ValidationError): source_catalog.update_definition(db,a,before[0]['exercise_id'],None,'archive')
         db.execute('UPDATE routines SET archived=1 WHERE id=?',(copied,))
-        c.update_definition(db,a,before[0]['exercise_id'],None,'archive')
+        source_catalog.update_definition(db,a,before[0]['exercise_id'],None,'archive')
         assert len(source_history.all_completed(db,b))==1
-        with pytest.raises(c.ValidationError): c.create_definition(db,a,'bench')
+        with pytest.raises(c.ValidationError): source_catalog.create_definition(db,a,'bench')
 
 
 @pytest.mark.parametrize('source_version',[1,2,3])

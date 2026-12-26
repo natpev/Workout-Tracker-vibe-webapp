@@ -4,6 +4,7 @@
 Configuration, paired actuals, immutable snapshots, correction chains, charts,
 CSV and maintenance round trips share real service/SQLite code, never live data.
 """
+from archive_inputs import catalog as source_catalog
 from archive_inputs import workouts as source_workouts
 from archive_inputs import history as source_history
 import csv
@@ -36,8 +37,8 @@ def seed(db):
     values=dict(measurement_type='weight_duration',target_sets='1',minutes='6',weight_meaning='per hand',notes='Walk steadily')
     if db.execute('PRAGMA user_version').fetchone()[0]>=9:
         values['weight_basis']='per_side'
-    e=c.create_definition(db,a,'Weighted carry',values)
-    item=c.add_entry(db,a,r,dict(exercise_id=e,use_library_defaults='yes'))
+    e=source_catalog.create_definition(db,a,'Weighted carry',values)
+    item=source_catalog.add_entry(db,a,r,dict(exercise_id=e,use_library_defaults='yes'))
     return a,b,r,e,item
 
 
@@ -45,16 +46,16 @@ def test_defaults_routines_copy_and_mode_switch_independence(phase11_root):
     """Shared identities copy targets, never keep a live link to Library defaults."""
     with database_session(phase11_root,write=True) as db:
         a,b,r,e,item=seed(db)
-        c.update_defaults(db,a,e,dict(measurement_type='weight_duration',target_sets='2',seconds='90',weight_meaning='total weight'))
+        source_catalog.update_defaults(db,a,e,dict(measurement_type='weight_duration',target_sets='2',seconds='90',weight_meaning='total weight'))
         assert c.entry(db,a,r,item)['target_duration_seconds']==360
-        copy=c.copy_routine(db,a,r,b,'Independent')
+        copy=source_catalog.copy_routine(db,a,r,b,'Independent')
         other=db.execute('SELECT * FROM routine_exercises WHERE routine_id=?',(copy,)).fetchone()
         assert other['exercise_id']==e and other['target_duration_seconds']==360
-        c.update_entry(db,a,r,item,dict(measurement_type='time',target_sets='3',seconds='45',weight_meaning='discard this',target_reps='12'))
+        source_catalog.update_entry(db,a,r,item,dict(measurement_type='time',target_sets='3',seconds='45',weight_meaning='discard this',target_reps='12'))
         row=c.entry(db,a,r,item)
         assert row['unit'] is None and row['weight_meaning']=='' and row['target_reps'] is None
         assert other['unit']=='lb' and other['weight_meaning']=='per hand'
-        c.update_entry(db,a,r,item,dict(measurement_type='weight_duration',target_sets='1',seconds='120',weight_meaning='per hand',target_reps='999'))
+        source_catalog.update_entry(db,a,r,item,dict(measurement_type='weight_duration',target_sets='1',seconds='120',weight_meaning='per hand',target_reps='999'))
         assert c.entry(db,a,r,item)['target_reps'] is None
 
 
@@ -116,7 +117,7 @@ def test_history_audits_previous_two_charts_csv_and_backup_restore(phase11_root)
         a,b,r,e,item=seed(db)
         one,_=manual(db,a,r,'2020-01-01',weight_0='0',seconds_0='360')
         skipped,_=manual(db,a,r,'2020-01-02',confirm_all_skipped='yes')
-        c.update_entry(db,a,r,item,dict(measurement_type='weight_duration',target_sets='2',seconds='90',weight_meaning='per hand'))
+        source_catalog.update_entry(db,a,r,item,dict(measurement_type='weight_duration',target_sets='2',seconds='90',weight_meaning='per hand'))
         two,_=manual(db,a,r,'2020-01-03',weight_0='25.99',seconds_0='80')
         before=source_history.original(db,a,two)[1][0]
         source_history.correct(db,a,two,correction_payload(db,a,two,weight_0='30.99',minutes_0='0',seconds_0='120'))
@@ -218,7 +219,7 @@ def test_schema7_stays_readable_without_implicit_migration(phase9_root):
     assert client.get('/health/ready').status_code==503 and original.read_bytes()==before
     with database_session(root,write=True) as db:
         with pytest.raises(c.ValidationError,match='schema-8'):
-            c.create_definition(db,a,'Combined',dict(measurement_type='weight_duration',target_sets='1',seconds='45'))
+            source_catalog.create_definition(db,a,'Combined',dict(measurement_type='weight_duration',target_sets='1',seconds='45'))
         assert db.execute('SELECT count(*) FROM exercises').fetchone()[0]==0
 
 
@@ -285,10 +286,10 @@ def test_combined_csv_absent_group_is_blank_and_mode_series_stay_separate(phase1
     with database_session(phase11_root,write=True) as db:
         a,b,r,e,item=seed(db)
         manual(db,a,r,'2020-01-01',weight_0='20',seconds_0='360')
-        c.update_entry(db,a,r,item,dict(measurement_type='weight',target_sets='3',target_reps='12',weight_meaning='per hand'))
+        source_catalog.update_entry(db,a,r,item,dict(measurement_type='weight',target_sets='3',target_reps='12',weight_meaning='per hand'))
         manual(db,a,r,'2020-01-02',weight_0='25')
         other=c.create_routine(db,a,'Other')
-        row=c.add_entry(db,a,other,dict(name='Unrelated curl',measurement_type='weight',weight_basis='total',target_sets='2',target_reps='15'))
+        row=source_catalog.add_entry(db,a,other,dict(name='Unrelated curl',measurement_type='weight',weight_basis='total',target_sets='2',target_reps='15'))
         curl=c.entry(db,a,other,row)['exercise_id']
         manual(db,a,other,'2020-02-01',weight_0='10')
     migrate_storage(phase11_root,16)
