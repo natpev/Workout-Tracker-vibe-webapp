@@ -112,8 +112,13 @@ def restore_backup(data_root, backup_id, operation_id, confirm_restore):
 @click.option("--once", is_flag=True, help="Perform one due-check for diagnostics/tests, then exit.")
 def scheduler_command(data_root, once):
     """Run the dedicated scheduler; missing settings remain disabled without initialization."""
+    from . import TARGET_SCHEMA_VERSION
     from .scheduler import run, tick
     try:
+        if inspect_storage(data_root)["schema_version"] != TARGET_SCHEMA_VERSION:
+            raise StorageError(
+                f"Explicit upgrade to schema {TARGET_SCHEMA_VERSION} required before scheduling."
+            )
         if once:
             tick(data_root)
             from .garmin import tick as garmin_tick

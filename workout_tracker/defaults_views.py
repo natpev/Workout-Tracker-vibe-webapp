@@ -20,43 +20,28 @@ def fingerprint(db, person, exercise):
 
 def settings(db, person, exercise, raw):
     """Canonicalize user settings through permanent lock validation before preview."""
-    current=c.exercise_defaults(db,person,exercise)
-    if db.execute("PRAGMA user_version").fetchone()[0] == 16:
-        from .native_catalog import configuration
-        result = configuration(db, exercise, current, raw, True)
-        result["name"] = c.text(raw.get("name"), "Exercise name")
-        return c.default_values(result)
-    from .measurements import adapt
-    values=c.locked_configuration(db,exercise,current,adapt(db,raw),confirmed_type_change=True)
-    fields=('measurement_type','target_sets','target_reps','target_duration_seconds','unit','weight_meaning','notes')
-    result=dict(zip(fields,c.configure(values)))
-    if db.execute('PRAGMA user_version').fetchone()[0]>=13:result['capabilities']=values['capabilities']
-    result.update(name=c.text(raw.get('name'),'Exercise name'),weight_basis=values.get('weight_basis',current['weight_basis']))
+    from .native_catalog import configuration
+    current = c.exercise_defaults(db, person, exercise)
+    result = configuration(db, exercise, current, raw, True)
+    result["name"] = c.text(raw.get("name"), "Exercise name")
     return c.default_values(result)
 
 
 def save(db, person, exercise, values, update_routines=False, *, confirmed_type_change=False):
-    """One caller-owned transaction saves globals and compatible personal fields."""
-    values=settings(db,person,exercise,values)
-    c.update_defaults(db,person,exercise,values,confirmed_type_change=confirmed_type_change)
-    if c.definition(db,person,exercise)['name']!=values['name']:
-        c.update_definition(db,person,exercise,values['name'],'rename')
+    """One caller-owned transaction saves globals and selected personal overrides."""
+    from .native_catalog import update
+    values = settings(db, person, exercise, values)
+    c.update_defaults(db, person, exercise, values, confirmed_type_change=confirmed_type_change)
+    if c.definition(db, person, exercise)["name"] != values["name"]:
+        c.update_definition(db, person, exercise, values["name"], "rename")
     if update_routines:
-        for row in db.execute('SELECT id,routine_id FROM routine_exercises WHERE person_id=? AND exercise_id=?',(person,exercise)).fetchall():
-            # Includes archived routines without altering IDs/order or snapshots.
-            current=db.execute('SELECT * FROM routine_exercises WHERE id=?',(row['id'],)).fetchone()
-            if db.execute("PRAGMA user_version").fetchone()[0] == 16:
-                from . import native_catalog
-                native_catalog.update(db, current, values, confirmed_type_change)
-                continue
-            configuration=c.configure(dict(values,weight_meaning=current['weight_meaning']))
-            c.locked_configuration(db,exercise,current,values,confirmed_type_change=confirmed_type_change)
-            if db.execute('PRAGMA user_version').fetchone()[0]>=13:
-                db.execute('UPDATE routine_exercises SET measurement_type=?,target_sets=?,target_reps=?,target_duration_seconds=?,unit=?,weight_meaning=?,notes=?,weight_basis=?,capabilities=? WHERE id=?',(*configuration,values['weight_basis'],values['capabilities'],row['id']))
-            elif db.execute('PRAGMA user_version').fetchone()[0]>=11:
-                db.execute('UPDATE routine_exercises SET measurement_type=?,target_sets=?,target_reps=?,target_duration_seconds=?,unit=?,weight_meaning=?,notes=?,weight_basis=? WHERE id=?',(*configuration,values['weight_basis'],row['id']))
-            else:
-                db.execute('UPDATE routine_exercises SET measurement_type=?,target_sets=?,target_reps=?,target_duration_seconds=?,unit=?,weight_meaning=?,notes=? WHERE id=?',(*configuration,row['id']))
+        # Include archived routines without altering IDs, order or snapshots.
+        rows = db.execute(
+            "SELECT * FROM routine_exercises WHERE person_id=? AND exercise_id=?",
+            (person, exercise),
+        ).fetchall()
+        for current in rows:
+            update(db, current, values, confirmed_type_change)
 
 
 def editor(person_id, exercise_id):
@@ -91,11 +76,11 @@ def editor(person_id, exercise_id):
                         raise w.RevisionConflict('Exercise name or settings changed; reload before saving.')
                     raw.setdefault('name',definition['name'])
                     values=settings(db,person_id,exercise_id,raw)
-                    type_change=(values.get('measurement_type')!=dict(item).get('measurement_type') or (values.get('capabilities') is not None and values.get('capabilities')!=dict(item).get('capabilities'))) and db.execute('PRAGMA user_version').fetchone()[0]>=11
+                    type_change = values['capabilities'] != item['capabilities']
                     if raw.get('action')=='apply' or (raw.get('action','defaults')=='defaults' and type_change):
                         counts=db.execute('SELECT count(DISTINCT routine_id),count(*) FROM routine_exercises WHERE person_id=? AND exercise_id=?',(person_id,exercise_id)).fetchone()
                         token=serializer.dumps(dict(person=person_id,exercise=exercise_id,values=values,revision=revision,scope=raw.get('action','defaults')))
-                        preview_context=dict(person=person,definition=definition,settings=values,routines=counts[0],items=counts[1],token=token,type_change=type_change,old_kind=dict(item).get('measurement_type'),old_caps=dict(item).get('capabilities'),scope=raw.get('action','defaults'))
+                        preview_context=dict(person=person,definition=definition,settings=values,routines=counts[0],items=counts[1],token=token,type_change=type_change,old_caps=item['capabilities'],scope=raw.get('action','defaults'))
                     elif raw.get('action','defaults')=='defaults':
                         save(db,person_id,exercise_id,values)
                     else:

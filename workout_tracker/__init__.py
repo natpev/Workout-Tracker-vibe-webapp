@@ -5,7 +5,7 @@ Configuration selects existing external storage. CSRF-protected blueprints call
 shared services for routines, unified per-set workout recording, effective history,
 body weights, optional Garmin synchronization, reports and administration. Startup
 validates storage; only explicit operator commands initialize/migrate/restore it.
-Retained schema readers preserve old immutable snapshots and correction audits.
+Older storage is available only to explicit maintenance and upgrade tooling.
 """
 
 import os
@@ -47,6 +47,17 @@ def create_app(test_config=None):
         # Signing keys are provisioned by explicit migration, never startup.
         # Do not follow a key symlink or print its private bytes in an error.
         app.config["SECRET_KEY"] = load_signing_key(app.config["WORKOUT_DATA_ROOT"])
+    # Never upgrade or enable an older worker after a manifest flip. Register
+    # this before any CSRF, preference or application database hooks.
+    current = initial["schema_version"] == TARGET_SCHEMA_VERSION
+    if not current:
+        @app.before_request
+        def require_upgrade():
+            from flask import request
+            if request.endpoint not in (None, "static", "readiness"):
+                return render_template("home.html", version=APP_VERSION,
+                                       required=TARGET_SCHEMA_VERSION), 503
+
     from .views import bp
     from .catalog import ValidationError, MissingRecord
     app.register_blueprint(bp)
@@ -150,17 +161,14 @@ def create_app(test_config=None):
 
     @app.get("/")
     def home():
-        """Render the foundation shell; it reads no workout or person records."""
-        if request_schema(app.config["WORKOUT_DATA_ROOT"]) >= 2:
-            return redirect(url_for("manage.people"))
-        return render_template("home.html", version=APP_VERSION)
+        return redirect(url_for("manage.people"))
 
     @app.get("/health/ready")
     def readiness():
         """Recheck storage and return 503 on failure without leaking paths."""
         try:
             details = inspect_storage(app.config["WORKOUT_DATA_ROOT"])
-            if details["schema_version"] >= 2 and not app.secret_key:
+            if not current or details["schema_version"] != TARGET_SCHEMA_VERSION or not app.secret_key:
                 raise StorageError("Restart required after explicit migration.")
         except StorageError:
             emit(app.config["WORKOUT_DATA_ROOT"], "ERROR", "Database", "Storage readiness verification failed; writes remain unavailable")

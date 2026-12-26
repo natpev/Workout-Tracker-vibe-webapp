@@ -287,3 +287,22 @@ also passed for 48751b4. Its Chromium job still uses old routine and menu
 fixtures against the new schema 16 Progress fixture. The current branch
 moves these fixtures together. Check all jobs again before release. Next
 retire the remaining pre-16 form, display and service dependencies. No merge.
+
+### Native HTTP, forms and readiness checkpoint
+
+GitHub run 51492901139 on 9419b4f passed 1,009 backend, 185 Chromium
+and 37 Docker checks. The following changes need their own CI run.
+
+Case 19 in progress. Web workers and the scheduler now require schema 16.
+A pre-upgrade worker refuses requests before CSRF handling and still
+refuses after a manifest switch. Operators explicitly upgrade and restart.
+Removed obsolete template, JavaScript, autosave and historical form branches.
+The defaults editor uses native configurations for previews and both scopes.
+Updated container and HTTP fixtures and tested the last released database
+remaining byte-identical on refusal. Fixed invalid configuration redisplay
+when duration fields are absent. 189 local service, defaults, scheduler,
+request, workout and management checks passed. A larger run exhausted the
+updater disk reserve and reported 38 failures, all in updater scenarios.
+Rerun after clearing disposable pytest output. Continue with native chart,
+catalog, workout, history and deletion services and older fixture builders.
+No merge or production access.

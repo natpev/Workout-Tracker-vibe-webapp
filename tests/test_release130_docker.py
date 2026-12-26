@@ -38,7 +38,7 @@ manifest=root/'config/active.json';selection=manifest.read_bytes()
 source=root/'data'/json.loads(selection)['database'];content=source.read_bytes()
 app=create_app(dict(TESTING=True,WORKOUT_DATA_ROOT=root))
 assert manifest.read_bytes()==selection and source.read_bytes()==content
-assert app.test_client().get('/health/ready').json['schema_version']==14
+assert app.test_client().get('/health/ready').status_code==503
 migrate_storage(root,15)
 assert source.read_bytes()==content and APP_VERSION=='1.4.0' and TARGET_SCHEMA_VERSION==16
 with database_session(root) as db:

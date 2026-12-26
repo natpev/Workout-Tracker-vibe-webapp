@@ -61,7 +61,7 @@ def form_helpers():
 
 def connection(write=False):
     """Select the configured external database through the storage lock protocol."""
-    return database_session(current_app.config["WORKOUT_DATA_ROOT"], write=write)
+    return database_session(current_app.config["WORKOUT_DATA_ROOT"], write=write, minimum_version=16)
 
 
 def routine_token(db, person_id, routine_id):
@@ -125,30 +125,26 @@ def dashboard(person_id):
             else:
                 raise catalog.ValidationError("Choose create or copy.")
         else:
-            version = db.execute("PRAGMA user_version").fetchone()[0]
             from .workouts import active
-            draft = active(db, person_id) if version >= 3 else None
+            draft = active(db, person_id)
             # One read transaction and one corrected snapshot per workout serve
             # ordering, consistency and lifetime totals. Nothing survives this GET.
             from .history import all_completed
-            completed = all_completed(db, person_id) if version >= 4 else []
+            completed = all_completed(db, person_id)
             routines = selectable_routines(db, person_id, snapshots=completed)
-            statistics = consistency = None
-            if version >= 13:
-                from .analytics import consistency as training_consistency
-                consistency = training_consistency(completed, current_app.config['WORKOUT_TIMEZONE'])
-            if version >= 10:
-                from .weight_statistics import summary
-                statistics = summary(completed)
+            from .analytics import consistency as training_consistency
+            from .weight_statistics import summary
+            consistency = training_consistency(completed, current_app.config['WORKOUT_TIMEZONE'])
+            statistics = summary(completed)
             archived_routines = db.execute(
                 "SELECT id,name FROM routines WHERE person_id=? AND archived=1 ORDER BY name",
                 (person_id,)
-            ).fetchall() if version >= 6 else []
+            ).fetchall()
             sources = db.execute("SELECT r.*,p.name AS person_name FROM routines r JOIN people p ON r.person_id=p.id "
                                  "WHERE r.archived=0 AND p.archived=0 ORDER BY p.name,r.position").fetchall()
     if request.method == "POST":
         return redirect(url_for("manage.edit_routine", person_id=person_id, routine_id=identity), code=303)
-    return render_template("dashboard.html", person=selected, routines=routines, sources=sources, active_draft=draft, workout_enabled=version >= 3, archived_routines=archived_routines,statistics=statistics,consistency=consistency)
+    return render_template("dashboard.html", person=selected, routines=routines, sources=sources, active_draft=draft, archived_routines=archived_routines,statistics=statistics,consistency=consistency)
 
 
 @bp.route("/people/<person_id>/exercises", methods=["GET", "POST"])
@@ -160,12 +156,10 @@ def exercises(person_id):
             selected=catalog.person(db,person_id)
             if request.method=='POST':
                 if request.form.get('action')=='create':
-                    catalog.create_definition(db,person_id,request.form.get('name'),request.form if 'measurement_type' in request.form or 'capabilities_form' in request.form else None)
+                    catalog.create_definition(db,person_id,request.form.get('name'),request.form)
                 else:
                     if request.form.get('action')=='archive':
-                        if db.execute('PRAGMA user_version').fetchone()[0]>=6:
-                            raise catalog.ValidationError('Use the dedicated Permanent Delete Exercise page.')
-                        confirmation()
+                        raise catalog.ValidationError('Use the dedicated Permanent Delete Exercise page.')
                     catalog.update_definition(db,person_id,request.form.get('exercise_id'),request.form.get('name'),request.form.get('action'))
         if request.method=='POST':return redirect(url_for('manage.exercises',person_id=person_id),code=303)
     except catalog.ValidationError as exc:
@@ -192,12 +186,8 @@ def edit_routine(person_id, routine_id):
                 db.execute("UPDATE routines SET name=? WHERE id=? AND person_id=?",
                            (catalog.text(request.form.get("name"), "Routine name"), routine_id, person_id))
             elif action == "delete":
-                if db.execute('PRAGMA user_version').fetchone()[0] >= 6:
-                    # Destructive deletion needs its own impact preview/confirmation
-                    # route; never turn an old archive checkbox into consent.
-                    return redirect(url_for('deletion.review',person_id=person_id,kind='routine',identity=routine_id),code=303)
-                confirmation()
-                db.execute("UPDATE routines SET archived=1 WHERE id=? AND person_id=?", (routine_id, person_id))
+                # An old archive checkbox never constitutes deletion consent.
+                return redirect(url_for('deletion.review',person_id=person_id,kind='routine',identity=routine_id),code=303)
             elif action == "move":
                 catalog.move(db, "routines", "person_id", person_id, routine_id, request.form.get("direction"))
             elif action == "add_defaults":
@@ -214,15 +204,12 @@ def edit_routine(person_id, routine_id):
                               "WHERE re.routine_id=? ORDER BY re.position", (routine_id,)).fetchall()
             definitions = catalog.definitions(db, person_id)
             revision = routine_token(db, person_id, routine_id)
-            version = db.execute("PRAGMA user_version").fetchone()[0]
             from .workouts import active
-            draft = active(db, person_id) if version >= 3 else None
+            draft = active(db, person_id)
     if request.method == "POST":
-        if action == "delete":
-            return redirect(url_for("manage.dashboard", person_id=person_id), code=303)
         return redirect(return_to if action == "duplicate" else request.path, code=303)
     return render_template("routine.html", person=selected, routine=parent, entries=rows,
-                           exercises=definitions, revision=revision, item=None, workout_enabled=version >= 3, active_draft=draft)
+                           exercises=definitions, revision=revision, item=None, active_draft=draft)
 
 
 @bp.route("/people/<person_id>/routines/<routine_id>/items/<entry_id>", methods=["GET", "POST"])
@@ -248,19 +235,14 @@ def edit_entry(person_id, routine_id, entry_id):
                 if signed['revision']!=routine_token(db,person_id,routine_id):raise catalog.ValidationError('Routine changed. Review the correction again.')
                 catalog.update_entry(db,person_id,routine_id,entry_id,signed['values'],confirmed_type_change=True)
             elif action=='save':
-                from .measurements import adapt
-                adapted=adapt(db,raw)
-                changing=db.execute('PRAGMA user_version').fetchone()[0]>=11 and (adapted.get('measurement_type')!=dict(item).get('measurement_type') or (adapted.get('capabilities') is not None and adapted.get('capabilities')!=dict(item).get('capabilities')))
-                if changing:
-                    if db.execute("PRAGMA user_version").fetchone()[0] == 16:
-                        from .native_catalog import configuration
-                        checked = catalog.default_values(configuration(db, item['exercise_id'], item, raw, True))
-                    else:
-                        checked=catalog.locked_configuration(db,item['exercise_id'],item,adapted,confirmed_type_change=True)
-                        catalog.configure(checked)
+                from .measurements import targets
+                capabilities = targets(raw)['capabilities']
+                if capabilities != item['capabilities']:
+                    from .native_catalog import configuration
+                    checked = catalog.default_values(configuration(db, item['exercise_id'], item, raw, True))
                     revision=routine_token(db,person_id,routine_id)
                     token=serializer.dumps(dict(person=person_id,routine=routine_id,entry=entry_id,values=checked,revision=revision))
-                    preview=dict(person=selected,routine=parent,item=item,new_kind=adapted.get('measurement_type'),new_capabilities=adapted.get('capabilities'),token=token,revision=revision)
+                    preview=dict(person=selected,routine=parent,item=item,new_capabilities=capabilities,token=token,revision=revision)
                 else:catalog.update_entry(db,person_id,routine_id,entry_id,raw)
             elif action=='remove':
                 confirmation();db.execute('DELETE FROM routine_exercises WHERE id=? AND person_id=? AND routine_id=?',(entry_id,person_id,routine_id))
@@ -268,9 +250,8 @@ def edit_entry(person_id, routine_id, entry_id):
             else:raise catalog.ValidationError('Unknown routine exercise action.')
         else:
             revision=routine_token(db,person_id,routine_id)
-            if db.execute('PRAGMA user_version').fetchone()[0]>=11:
-                from .measurement_rules import assigned
-                item=dict(item,weight_basis=assigned(db,item['exercise_id']) or 'not_configured')
+            from .measurement_rules import assigned
+            item=dict(item,weight_basis=assigned(db,item['exercise_id']) or 'not_configured')
     if preview:return render_template('measurement_confirm.html',**preview)
     if request.method=='POST':return redirect(url_for('manage.edit_routine',person_id=person_id,routine_id=routine_id),code=303)
     return render_template('entry.html',person=selected,routine=parent,item=item,revision=revision)
@@ -278,35 +259,9 @@ def edit_entry(person_id, routine_id, entry_id):
 
 @bp.route('/people/<person_id>/exercises/<exercise_id>/defaults',methods=['GET','POST'])
 def edit_defaults(person_id,exercise_id):
-    """Legacy defaults-only editing; schema 9 explicitly adds the confirmed scope."""
-    from . import basis
-    with connection() as db:modern=basis.enabled(db)
-    if modern:
-        from .defaults_views import editor
-        return editor(person_id,exercise_id)
-    error=None;item=None
-    try:
-        with connection(write=request.method=='POST') as db:
-            selected=catalog.person(db,person_id)
-            definition=catalog.definition(db,person_id,exercise_id)
-            item=catalog.exercise_defaults(db,person_id,exercise_id) if db.execute('PRAGMA user_version').fetchone()[0]>=7 else None
-            # Include the name as well as the preset so a stale page cannot undo
-            # another person's rename. Caller commits both edits or neither.
-            revision=hashlib.sha256(repr((tuple(definition),tuple(item) if item else None)).encode()).hexdigest()
-            if request.method=='POST':
-                if request.form.get('revision')!=revision:
-                    raise catalog.ValidationError('Exercise name or defaults changed; reload before saving.')
-                name=catalog.text(request.form.get('name',definition['name']),'Exercise name')
-                if item is not None:catalog.update_defaults(db,person_id,exercise_id,request.form)
-                if name!=definition['name']:catalog.update_definition(db,person_id,exercise_id,name,'rename')
-    except catalog.ValidationError as exc:
-        # A duplicate name or invalid target rolls back the whole transaction.
-        # Retain raw fields on the same form instead of losing typed settings.
-        error=str(exc)
-        if item is not None:item={**dict(item),**request.form.to_dict()}
-    if request.method=='POST' and not error:return redirect(url_for('manage.exercises',person_id=person_id),code=303)
-    return render_template('exercise_defaults.html',person=selected,item=item,definition=definition,revision=revision,
-                           name=request.form.get('name',definition['name']),error=error),400 if error else 200
+    """Use the signed, scope-aware editor for shared defaults."""
+    from .defaults_views import editor
+    return editor(person_id, exercise_id)
 
 
 @bp.get('/people/<person_id>/exercises/<exercise_id>')

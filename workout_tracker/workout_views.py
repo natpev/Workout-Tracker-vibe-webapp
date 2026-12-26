@@ -20,8 +20,8 @@ bp.before_request(protect_forms)
 
 
 def connection(write=False):
-    """Require an explicitly migrated schema 3, keeping every connection locked."""
-    return database_session(current_app.config['WORKOUT_DATA_ROOT'], write=write, minimum_version=3)
+    """Require an explicitly migrated schema 16, keeping every connection locked."""
+    return database_session(current_app.config['WORKOUT_DATA_ROOT'], write=write, minimum_version=16)
 
 
 @bp.errorhandler(catalog.ValidationError)
@@ -55,20 +55,15 @@ def page_context(person_id, session_id, message=None):
         if parent["status"] == "preparing":
             # Manual entries are edited through the historical form only.
             raise catalog.MissingRecord("Workout not found for this person.")
-        version = db.execute('PRAGMA user_version').fetchone()[0]
         statistics = None
-        if parent['status'] == 'completed' and version >= 10:
+        if parent['status'] == 'completed':
             from .history import all_completed, find_completed
             from .weight_statistics import summary
             completed = all_completed(db, person_id)
             parent, rows = find_completed(completed, session_id)
             statistics = summary(completed, session_id)
-            if version >= 13:
-                from .body_weight import workout_weight
-                statistics["body_weight"] = workout_weight(db, person_id, parent)
-        elif parent['status'] == 'completed' and version >= 4:
-            from .history import effective
-            parent, rows = effective(db, person_id, session_id)
+            from .body_weight import workout_weight
+            statistics["body_weight"] = workout_weight(db, person_id, parent)
         else:
             rows = workouts.entries(db, person_id, session_id)
         requested = request.form.get('view_position',str(parent['current_position'])) if request.method=='POST' else request.args.get('position',str(parent['current_position']))
@@ -77,27 +72,26 @@ def page_context(person_id, session_id, message=None):
         from .exercise_icons import pairs
         artwork=pairs(db,[current['exercise_id']])[current['exercise_id']]
         set_values={}
-        if current.get('capabilities') is not None:
-            weight=current['actual_weight_tenths_lb']
-            set_values['weight']='' if weight is None else f'{weight//10}.{weight%10}'
-            checks = {}
-            if current["capabilities"] == 1 and version >= 14:
-                checks = dict(db.execute(
-                    "SELECT set_index, done FROM workout_set_checks WHERE entry_id=?",
-                    (current["id"],),
-                ))
-            for index,row in enumerate(current['sets']):
-                set_values[f'status_{index}']=row['status']
-                if index in checks:
-                    set_values[f'done_{index}']='yes' if checks[index] else 'no'
-                set_values[f'reps_{index}']='' if row['actual_reps'] is None else str(row['actual_reps'])
-                set_values.update(duration_fields(row["actual_duration_seconds"], f"_{index}"))
+        weight=current['actual_weight_tenths_lb']
+        set_values['weight']='' if weight is None else f'{weight//10}.{weight%10}'
+        checks = {}
+        if current["capabilities"] == 1:
+            checks = dict(db.execute(
+                "SELECT set_index, done FROM workout_set_checks WHERE entry_id=?",
+                (current["id"],),
+            ))
+        for index,row in enumerate(current['sets']):
+            set_values[f'status_{index}']=row['status']
+            if index in checks:
+                set_values[f'done_{index}']='yes' if checks[index] else 'no'
+            set_values[f'reps_{index}']='' if row['actual_reps'] is None else str(row['actual_reps'])
+            set_values.update(duration_fields(row["actual_duration_seconds"], f"_{index}"))
         prior, performed = (None, None)
         if parent["status"] == "draft":
             prior, performed = workouts.previous(db, person_id, parent, current)
         return dict(set_values=set_values,artwork=artwork,statistics=statistics,person=owner, workout=parent, entries=rows, current=current, position=position,
                     previous=prior, last_performed=performed, completed=workouts.count_performed(rows), navigation_progress=len(rows) if parent['status']=='completed' else parent['current_position'],
-                    latest_measurement=workouts.latest_measurement, display=workouts.display_measurement, performance_status=workouts.performance_status, message=message, history_enabled=db.execute('PRAGMA user_version').fetchone()[0]>=4,
+                    latest_measurement=workouts.latest_measurement, display=workouts.display_measurement, performance_status=workouts.performance_status, message=message,
                     local_started=datetime.fromisoformat(parent["started_at"]).astimezone(ZoneInfo(parent["timezone"])) if parent["started_at"] else None)
 
 
@@ -106,8 +100,8 @@ def start(person_id, routine_id):
     """Create a blank snapshot or offer resume/discard of the already active draft."""
     with connection(write=True) as db:
         identity, created = workouts.start(db, person_id, routine_id, current_app.config['WORKOUT_TIMEZONE'])
-        sync = created and db.execute('PRAGMA user_version').fetchone()[0] >= 13
-        if sync:
+        sync = False
+        if created:
             from .storage import dataset_generation, storage_root
             from .body_weight import today_exists
             root = storage_root(current_app.config['WORKOUT_DATA_ROOT'])
@@ -149,12 +143,9 @@ def autosave(person_id, session_id):
                         updated_at=parent['updated_at'], current_position=parent['current_position'],
                         weight='' if row['actual_weight_tenths_lb'] is None else f"{row['actual_weight_tenths_lb'] // 10}.{row['actual_weight_tenths_lb'] % 10}",
                         increase=row['increase_next_time'] == 1)
-        if row.get("capabilities") is not None:
-            if row["capabilities"] & 4:
-                for index, item in enumerate(row["sets"]):
-                    response.update(duration_fields(item["actual_duration_seconds"], f"_{index}"))
-        else:
-            response.update(duration_fields(row["actual_duration_seconds"], ""))
+        if row["capabilities"] & 4:
+            for index, item in enumerate(row["sets"]):
+                response.update(duration_fields(item["actual_duration_seconds"], f"_{index}"))
     return jsonify(response)
 
 
@@ -186,9 +177,7 @@ def discard(person_id, session_id):
     if request.method == 'POST':
         with connection(write=True) as db:
             workouts.discard(db, person_id, session_id, request.form)
-            if db.execute("PRAGMA user_version").fetchone()[0]==16:
-                return redirect(url_for('manage.dashboard',person_id=person_id),code=303)
-        return redirect(url_for('workout.show', person_id=person_id, session_id=session_id), code=303)
+        return redirect(url_for('manage.dashboard', person_id=person_id), code=303)
     context = page_context(person_id, session_id)
     if context['workout']['status'] != 'draft':
         raise workouts.RevisionConflict('Only an unfinished workout may be discarded.')

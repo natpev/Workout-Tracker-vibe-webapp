@@ -22,7 +22,7 @@ def settings(person_id):
     """Keys are never passed back to templates, even after validation failure."""
     root = current_app.config["WORKOUT_DATA_ROOT"]
     zone = current_app.config["WORKOUT_TIMEZONE"]
-    with database_session(root, minimum_version=13) as db:
+    with database_session(root, minimum_version=16) as db:
         person = c.person(db, person_id)
     error = None
     status = 200

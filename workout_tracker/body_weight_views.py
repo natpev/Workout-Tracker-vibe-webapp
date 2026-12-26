@@ -17,7 +17,7 @@ bp.before_request(protect_forms)
 def connection(write=False):
     """Only explicit schema 13 enables body-weight storage; never initialize on GET."""
     return database_session(
-        current_app.config["WORKOUT_DATA_ROOT"], write=write, minimum_version=13
+        current_app.config["WORKOUT_DATA_ROOT"], write=write, minimum_version=16
     )
 
 

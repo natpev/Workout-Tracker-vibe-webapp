@@ -52,6 +52,12 @@ def icon_data(ui_data):
     return ui_data
 
 
+@pytest.fixture
+def native_icon_data(icon_data):
+    migrate_storage(icon_data["root"], 16)
+    return icon_data
+
+
 def upload(client, x, position, source):
     """Exercise the real multipart endpoint, including CSRF and safe redirects."""
     editor = f"/people/{x['a']}/exercises/{x['e']}/defaults"
@@ -63,9 +69,9 @@ def upload(client, x, position, source):
 
 @pytest.mark.parametrize('position', ['start', 'end'])
 @pytest.mark.parametrize('size', [85 * 1024, 150 * 1024, 250 * 1024, 307200])
-def test_valid_large_svg_uploads_and_exact_boundary(icon_data, position, size):
+def test_valid_large_svg_uploads_and_exact_boundary(native_icon_data, position, size):
     """Each slot independently accepts actual vector documents through 300 KiB."""
-    x = icon_data
+    x = native_icon_data
     client = create_app({'TESTING': True, 'WORKOUT_DATA_ROOT': x['root']}).test_client()
     source = sized_svg(size)
     response = upload(client, x, position, source)
@@ -79,9 +85,9 @@ def test_valid_large_svg_uploads_and_exact_boundary(icon_data, position, size):
 
 
 @pytest.mark.parametrize('position', ['start', 'end'])
-def test_both_slots_replace_and_rejected_uploads_preserve_prior(icon_data, position):
+def test_both_slots_replace_and_rejected_uploads_preserve_prior(native_icon_data, position):
     """Two full-sized slots coexist; byte/security/complexity failures change neither."""
-    x = icon_data
+    x = native_icon_data
     client = create_app({'TESTING': True, 'WORKOUT_DATA_ROOT': x['root']}).test_client()
     for slot in ('start', 'end'):
         assert b'Shared exercise icon updated.' in upload(client, x, slot, sized_svg(307200)).data
@@ -101,9 +107,9 @@ def test_both_slots_replace_and_rejected_uploads_preserve_prior(icon_data, posit
             assert [tuple(r) for r in db.execute('SELECT * FROM exercise_icons ORDER BY position')] == before
 
 
-def test_canonical_expansion_is_bounded_and_preserves_existing(icon_data):
+def test_canonical_expansion_is_bounded_and_preserves_existing(native_icon_data):
     """A valid upload at the raw limit may expand; canonical bytes have the same cap."""
-    x = icon_data
+    x = native_icon_data
     namespace = b' xmlns="http://www.w3.org/2000/svg"'
     source = sized_svg(307200).replace(namespace, b'', 1)
     source = source[:-6] + b' ' * len(namespace) + source[-6:]
@@ -119,10 +125,10 @@ def test_canonical_expansion_is_bounded_and_preserves_existing(icon_data):
         assert db.execute('SELECT svg FROM exercise_icons').fetchone()[0] == icons.sanitize(SVG)
 
 
-def test_upload_read_is_bounded_at_limit_plus_one(icon_data):
+def test_upload_read_is_bounded_at_limit_plus_one(native_icon_data):
     """Even an enormous incoming stream is read with one fixed-size request."""
     from werkzeug.datastructures import FileStorage
-    x = icon_data
+    x = native_icon_data
     client = create_app({'TESTING': True, 'WORKOUT_DATA_ROOT': x['root']}).test_client()
     page = client.get(f"/people/{x['a']}/exercises/{x['e']}/defaults")
     class OversizedStream:
@@ -148,8 +154,12 @@ def test_schema11_requires_explicit_upgrade_without_losing_old_icon(ui_data):
     """Old installations remain readable; no upload silently changes their schema."""
     x = ui_data
     client = create_app({'TESTING': True, 'WORKOUT_DATA_ROOT': x['root']}).test_client()
-    upload(client, x, 'start', SVG.encode())
-    assert b'explicit upgrade to database schema 12' in upload(client, x, 'start', sized_svg(85 * 1024)).data
+    with database_session(x['root'], write=True) as db:
+        icons.update(db, x['e'], 'start', SVG)
+    endpoint = f"/people/{x['a']}/exercises/{x['e']}/icons/start"
+    response = client.post(endpoint, data=dict(action='upload',
+        svg=(io.BytesIO(sized_svg(85 * 1024)), 'icon.svg')))
+    assert response.status_code == 503
     assert inspect_storage(x['root'])['schema_version'] == 11
     with database_session(x['root']) as db:
         assert db.execute('SELECT svg FROM exercise_icons').fetchone()[0] == icons.sanitize(SVG)

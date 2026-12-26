@@ -37,7 +37,7 @@ def stale_correction(error):
 
 def connection(write=False):
     """Require an explicit schema-4 candidate upgrade for these interfaces."""
-    return database_session(current_app.config['WORKOUT_DATA_ROOT'],write=write,minimum_version=4)
+    return database_session(current_app.config['WORKOUT_DATA_ROOT'],write=write,minimum_version=16)
 
 
 def owner(db, identity):
@@ -71,17 +71,12 @@ def detail(person_id,workout_id):
     """Show immutable snapshot metadata plus latest actual values and full audit."""
     with connection() as db:
         person = owner(db, person_id)
-        statistics = None
-        if db.execute('PRAGMA user_version').fetchone()[0] >= 10:
-            from .weight_statistics import summary
-            completed = h.all_completed(db, person_id)
-            parent, rows = h.find_completed(completed, workout_id)
-            statistics = summary(completed, workout_id)
-            if db.execute('PRAGMA user_version').fetchone()[0] >= 13:
-                from .body_weight import workout_weight
-                statistics["body_weight"] = workout_weight(db, person_id, parent)
-        else:
-            parent, rows = h.effective(db, person_id, workout_id)
+        from .weight_statistics import summary
+        from .body_weight import workout_weight
+        completed = h.all_completed(db, person_id)
+        parent, rows = h.find_completed(completed, workout_id)
+        statistics = summary(completed, workout_id)
+        statistics["body_weight"] = workout_weight(db, person_id, parent)
         original_parent, original_rows = h.original(db, person_id, workout_id)
         revisions = h.audit(db, person_id, workout_id)
     return render_template('history_detail.html',person=person,workout=parent,entries=rows,audit=revisions,correction_changes=correction_changes,
@@ -163,16 +158,15 @@ def review_historical(person_id,form_id):
     try:
         with connection(write=request.method=='POST') as db:
             person=owner(db,person_id);parent,rows=h.prepared(db,person_id,form_id)
-            parent['schema_version']=db.execute('PRAGMA user_version').fetchone()[0]
             if request.method=='POST':
-                existing=parent.get('status')=='completed' if h.canonical(db) else db.execute('SELECT id FROM historical_workouts WHERE form_id=? AND person_id=?',(form_id,person_id)).fetchone()
-                errors={} if existing else forms.measurement_errors(rows,values,db.execute('PRAGMA user_version').fetchone()[0]>=10)
+                existing=parent.get('status')=='completed'
+                errors={} if existing else forms.measurement_errors(rows,values)
                 if errors:raise forms.FormErrors(errors)
                 try:identity=h.complete_historical(db,person_id,form_id,values)
                 except c.ValidationError as error:raise forms.FormErrors({'form':str(error)}) from error
         if request.method=='POST':return redirect(url_for('history.detail',person_id=person_id,workout_id=identity,**navigation_context()),code=303)
     except forms.FormErrors as error:errors=error.errors;status=400
-    if values is None:values=forms.values_for_rows(parent,rows,False,clock,blank_reps='schema_version' in parent and parent['schema_version']>=11)
+    if values is None:values=forms.values_for_rows(parent,rows,False,clock)
     return render_template('history_form.html',person=person,workout=parent,entries=rows,correction=False,values=values,errors=errors),status
 
 
@@ -185,7 +179,7 @@ def correct(person_id,workout_id):
             person=owner(db,person_id);parent,rows=h.effective(db,person_id,workout_id)
             if request.method=='POST':
                 normalized=forms.normalized(values)
-                errors=forms.occurrence_errors(normalized,parent['timezone']) | forms.measurement_errors(rows,values,db.execute('PRAGMA user_version').fetchone()[0]>=10)
+                errors=forms.occurrence_errors(normalized,parent['timezone']) | forms.measurement_errors(rows,values)
                 if values.get('confirm')!='yes':errors['confirm']='Confirm these corrections before applying them.'
                 if values.get('correction_revision')!=str(parent['correction_revision']):
                     raise w.RevisionConflict('This workout was corrected in another page. Your inputs are retained. Reload and review the latest values before applying corrections.')

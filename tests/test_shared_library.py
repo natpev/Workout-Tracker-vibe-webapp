@@ -179,13 +179,17 @@ def test_versions_cli_noop_and_schema5_protection(library_root):
     assert refused.exit_code!=0 and 'confirm-upgrade' in refused.output
     result=runner.invoke(main,['migrate-storage','--data-root',str(root),'--target-version','5','--confirm-upgrade'])
     assert result.exit_code==0 and 'no copy or write' in result.output
+    assert original.read_bytes()==before and set((root/'data').iterdir())==paths
+    old = create_app({'WORKOUT_DATA_ROOT':root,'TESTING':True}).test_client()
+    assert old.get('/health/ready').status_code == 503
+    migrate_storage(root,16)
     client=create_app({'WORKOUT_DATA_ROOT':root,'TESTING':True}).test_client()
-    assert client.get('/health/ready').json==dict(status='ready',app_version=APP_VERSION,schema_version=5)
+    assert client.get('/health/ready').json==dict(status='ready',app_version=APP_VERSION,schema_version=16)
     for path in ('/people','/settings'):
         response=client.get(path);assert response.status_code==200
-        assert f'Workout Tracker v{APP_VERSION}'.encode() in response.data and b'Database v5' in response.data
+        assert f'Workout Tracker v{APP_VERSION}'.encode() in response.data and b'Database v16' in response.data
     assert f'Application version: {APP_VERSION}'.encode() in client.get('/settings/administration').data
-    assert original.read_bytes()==before and set((root/'data').iterdir())==paths
+    assert original.read_bytes()==before
 
 
 def test_typed_ordered_copy_cross_owner_backup_and_atomic_failure(library_root):

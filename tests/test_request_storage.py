@@ -183,13 +183,36 @@ def test_restore_after_form_check_before_lock_rejects_writer(native_root):
             pytest.fail("Stale write transaction opened")
 
 
+def test_last_release_is_offline_until_explicit_upgrade(tmp_path):
+    """Do not let a worker read or change v1.3 data while waiting for the updater."""
+    root = tmp_path / "previous"
+    storage.initialize_storage(root)
+    migrate_storage(root, 15)
+    manifest = root / "config/active.json"
+    source = selected(root)
+    before = manifest.read_bytes(), source.read_bytes()
+    client = worker(root)
+    for path in ("/", "/health/ready", "/people", "/settings", "/people/a/history"):
+        assert client.get(path).status_code == 503
+    assert client.post("/people", data={"name": "Blocked"}).status_code == 503
+    assert (manifest.read_bytes(), source.read_bytes()) == before
+    migrate_storage(root, 16)
+    assert client.get("/health/ready").status_code == 503
+    assert worker(root).get("/health/ready").json["schema_version"] == 16
+    assert source.read_bytes() == before[1]
+
+
 def test_running_worker_requires_restart_after_explicit_migration(phase4_root):
     """Schema migration differs from a confirmed same-schema restore."""
     client = worker(phase4_root)
-    stale = form(client)
-    migrate_storage(phase4_root, 14)
+    stale = {"name": "Do not create"}
+    assert client.get("/health/ready").status_code == 503
     assert client.get("/people").status_code == 503
-    assert client.post("/people", data=stale).status_code == 400
+    assert client.post("/people", data=stale).status_code == 503
+    migrate_storage(phase4_root, 16)
+    assert client.get("/health/ready").status_code == 503
+    assert client.get("/people").status_code == 503
+    assert client.post("/people", data=stale).status_code == 503
     assert worker(phase4_root).get("/people").status_code == 200
 
 

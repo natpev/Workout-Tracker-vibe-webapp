@@ -6,7 +6,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Workout Tracker — Foundation</title>
+    <title>Workout Tracker — Upgrade required</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
     <script src="{{ url_for('static', filename='theme.js') }}" defer></script>
   </head>
@@ -15,11 +15,11 @@
       <h1>Workout Tracker</h1>
 
       <section aria-labelledby="status-heading">
-        <h2 id="status-heading">Foundation ready for review</h2>
-        <p>Workout tracking is not available yet. This phase provides the application shell and storage safeguards.</p>
+        <h2 id="status-heading">Database upgrade required</h2>
+        <p>Workout tracking is not available yet. Use the updater to confirm the upgrade to database schema {{ required }}, then restart Workout Tracker.</p>
         <p>Application version {{ version }}</p>
       </section>
-      <p>Appearance is available in Settings after explicit storage setup.</p>
+
     </main>
   </body>
 </html>

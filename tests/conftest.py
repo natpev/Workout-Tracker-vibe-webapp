@@ -22,15 +22,9 @@ def phase2_root(tmp_path):
 
 
 @pytest.fixture
-def phase2_app(phase2_root):
-    """Create an app with explicit disposable storage and exception propagation."""
-    return create_app({"WORKOUT_DATA_ROOT": phase2_root, "TESTING": True})
-
-
-@pytest.fixture
-def phase2_client(phase2_app):
+def native_client(native_app):
     """Use Flask's isolated browser cookie jar, including its signed CSRF state."""
-    return phase2_app.test_client()
+    return native_app.test_client()
 
 
 @pytest.fixture

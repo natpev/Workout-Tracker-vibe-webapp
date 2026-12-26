@@ -34,7 +34,7 @@ def state(root):
     with storage_lock(root): return o.read_state(root)
 
 
-def test_disabled_defaults_never_create_backup_or_config(phase4_root):
+def test_disabled_defaults_never_create_backup_or_config(phase4_root, native_root):
     """A scheduler can start/restart without configuring or touching any database."""
     root=phase4_root;before={p:p.read_bytes() for p in (root/'data').iterdir()}
     for _ in range(3): s.tick(root)
@@ -42,6 +42,12 @@ def test_disabled_defaults_never_create_backup_or_config(phase4_root):
     assert state(root)['schedule']['enabled'] is False
     assert all(p.read_bytes()==value for p,value in before.items())
     result=CliRunner().invoke(main,['scheduler','--data-root',str(root),'--once'])
+    assert result.exit_code != 0 and "Explicit upgrade" in result.output
+    assert not (root/'config'/'operations.json').exists()
+    assert all(p.read_bytes()==value for p,value in before.items())
+    current = state(native_root)
+    result = CliRunner().invoke(main, ["scheduler", "--data-root", str(native_root), "--once"])
+    assert state(native_root) == current
     assert result.exit_code==0
 
 

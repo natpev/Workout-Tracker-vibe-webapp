@@ -186,10 +186,10 @@ def test_http_update_controls_are_passwordless_but_confirmation_and_csrf_require
     """Normal anonymous household sessions can review; missing consent cannot install."""
     from workout_tracker import create_app
     from test_phase8_deletion import token
-    root,env=fixture(tmp_path,6);data=root/'data/storage'
+    root,env=fixture(tmp_path,16);data=root/'data/storage'
     bridge=data/'config/updater-bridge';bridge.mkdir()
     write_json(bridge/'client.json',dict(status_url='http://127.0.0.1:8001/status'))
-    state=dict(status='Available',events=[],release=dict(id='a'*40,version='0.8.0',schema=6,source='fixture',notes='fixture'))
+    state=dict(status='Available',events=[],release=dict(id='a'*40,version='1.4.0',schema=16,source='fixture',notes='fixture'))
     client=create_app({'WORKOUT_DATA_ROOT':data,'TESTING':True}).test_client()
     with patch('workout_tracker.update_client.call',return_value=state) as host:
         page=client.get('/settings/updates')

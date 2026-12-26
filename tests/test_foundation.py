@@ -214,12 +214,12 @@ def test_startup_and_requests_do_not_change_storage(storage):
         app = create_app({"WORKOUT_DATA_ROOT": storage, "TESTING": True})
         client = app.test_client()
         response = client.get("/")
-        assert response.status_code == 200
+        assert response.status_code == 503
         assert b"SHAMELESSLY VIBE-CODED" in response.data
         assert b"Workout tracking is not available yet" in response.data
-        assert client.get("/health/ready").json == {
-            "status": "ready", "app_version": APP_VERSION, "schema_version": 1,
-        }
+        readiness = client.get("/health/ready")
+        assert readiness.status_code == 503
+        assert readiness.json == {"status": "unavailable"}
         for asset in ("style.css", "theme.js"):
             assert client.get("/static/" + asset).status_code == 200
         assert client.post("/").status_code == 405
@@ -229,9 +229,11 @@ def test_startup_and_requests_do_not_change_storage(storage):
     assert snapshot(storage) == before
 
 
-def test_readiness_detects_storage_loss_without_leaking_paths(storage):
+def test_readiness_detects_storage_loss_without_leaking_paths(native_root):
     """A running process reports 503 if storage disappears, with no replacement."""
+    storage = native_root
     client = create_app({"WORKOUT_DATA_ROOT": storage, "TESTING": True}).test_client()
+    assert client.get("/health/ready").status_code == 200
     database_path(storage).unlink()
     before = snapshot(storage)
     response = client.get("/health/ready")

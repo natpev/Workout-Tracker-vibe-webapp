@@ -47,7 +47,7 @@ def basis_data(tmp_path):
 
 
 def weights(db,person,exercise):
-    return {(p['id'],r['id']):r['actual_weight_tenths_lb'] for p,rows in h.all_completed(db,person) for r in rows if r['exercise_id']==exercise and r['measurement_type']!='time'}
+    return {(p['id'],r['id']):r['actual_weight_tenths_lb'] for p,rows in h.all_completed(db,person) for r in rows if r['exercise_id']==exercise and (r['capabilities'] & 1 if r.get('capabilities') else r['measurement_type']!='time')}
 
 
 def dump(db):
@@ -238,6 +238,7 @@ def test_conversion_writers_removed_and_database_closed(basis_data):
 def test_defaults_both_scopes_atomic_and_other_person_unchanged(basis_data):
     from workout_tracker.defaults_views import save
     x=basis_data
+    migrate_storage(x['root'],16)
     with database_session(x['root'],write=True) as db:
         original=weights(db,x['a'],x['e']);foreign=[tuple(r) for r in db.execute('SELECT * FROM routine_exercises WHERE person_id=?',(x['other'],))]
         values=settings(db,x,target_sets='5',target_reps='10',notes='New shared default')
@@ -251,7 +252,9 @@ def test_defaults_both_scopes_atomic_and_other_person_unchanged(basis_data):
 
 def test_http_locked_editor_old_conversion_confirmation_and_history(basis_data):
     import re
-    x=basis_data;client=create_app({'TESTING':True,'WORKOUT_DATA_ROOT':x['root']}).test_client()
+    x=basis_data
+    migrate_storage(x['root'],16)
+    client=create_app({'TESTING':True,'WORKOUT_DATA_ROOT':x['root']}).test_client()
     path=f"/people/{x['a']}/exercises/{x['e']}/defaults";page=client.get(path)
     assert b'name="weight_basis"' not in page.data and b'name="weight_meaning"' not in page.data
     assert b'Not Configured' not in page.data and b'Weight Basis setup' not in client.get(f"/people/{x['a']}/exercises").data
@@ -262,7 +265,7 @@ def test_http_locked_editor_old_conversion_confirmation_and_history(basis_data):
     assert client.post(path,data=dict(csrf_token=token(page),action='confirm',preview='old-conversion-token',confirm='yes')).status_code==400
     with database_session(x['root']) as db:assert dump(db)==before
     detail=client.get(f"/people/{x['a']}/history/{x['first']}")
-    assert detail.status_code==200 and b'Actual repetitions were not recorded' in detail.data and b'25.0 lb' in detail.data
+    assert detail.status_code==200 and b'Set 1: 12 reps' in detail.data and b'Inferred' not in detail.data and b'25.0 lb' in detail.data
 def seed8(root):
     """Make realistic live/manual/combined/NULL/zero/corrected shared identities."""
     with database_session(root,write=True) as db:
@@ -369,12 +372,15 @@ def test_effective_legacy_unknown_reps_remain_unknown_after_weight_only_correcti
 
 
 def test_http_history_totals_refresh_after_actual_rep_correction(basis_data):
-    x=basis_data;client=create_app({'TESTING':True,'WORKOUT_DATA_ROOT':x['root']}).test_client()
+    x=basis_data
+    migrate_storage(x['root'],16)
+    from native_workflows import correction
+    client=create_app({'TESTING':True,'WORKOUT_DATA_ROOT':x['root']}).test_client()
     with database_session(x['root']) as db:
         before=stats.summary(h.all_completed(db,x['a']))
     assert before['lifetime'].encode() in client.get(f"/people/{x['a']}").data
     with database_session(x['root'],write=True) as db:
-        h.correct(db,x['a'],x['first'],correction_payload(db,x['a'],x['first'],weight_0='25',reps_0_0='0',reps_0_1='0',reps_0_2='0'))
+        h.correct(db,x['a'],x['first'],correction(db,x['a'],x['first'],weight_0='25',reps_0_0='0',reps_0_1='0',reps_0_2='0'))
         after=stats.summary(h.all_completed(db,x['a']))
         assert after['lifetime']!=before['lifetime']
     page=client.get(f"/people/{x['a']}")
@@ -393,6 +399,7 @@ def test_legacy_audit_tampering_still_rejected(basis_data):
 def test_confirmed_default_update_rolls_back_all_fields_on_failure(basis_data):
     from workout_tracker.defaults_views import save
     x=basis_data
+    migrate_storage(x['root'],16)
     with database_session(x['root']) as db:before=dump(db)
     with pytest.raises(StorageError):
         with database_session(x['root'],write=True) as db:

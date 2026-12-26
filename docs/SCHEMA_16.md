@@ -4,6 +4,15 @@
 
 This application was built with a healthy dose of AI, questionable amounts of confidence, and minimal human supervision. It appears to work, but don’t mistake that for a warranty. Use at your own risk, and keep backups.
 
+## Starting the services
+
+The web worker and scheduler require schema 16. A web worker started against
+an older supported database returns HTTP 503 for readiness and application
+pages. The scheduler refuses to start. Neither service upgrades the database.
+Use the independent updater to review and confirm the migration with both
+writers stopped. Restart both services after verified activation. An older
+worker cannot become ready by observing a changed selection.
+
 ## What is saved
 
 An ordinary or manually entered workout has one workout_sessions identity and

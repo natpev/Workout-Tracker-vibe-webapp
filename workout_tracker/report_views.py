@@ -24,7 +24,7 @@ def index(person_id):
     }
     error = None
     report = None
-    with database_session(root, minimum_version=13) as db:
+    with database_session(root, minimum_version=16) as db:
         person = dict(c.person(db, person_id))
         completed = h.all_completed(db, person_id)
     if request.args.get("format") not in (None, "", "pdf", "csv"):

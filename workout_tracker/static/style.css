@@ -199,10 +199,7 @@ dialog::backdrop { background:#0008; }
 .history-date-filters input { min-width:0; }
 
 /* Per-set reps keep one-column input labels and bounded statistics on phones. */
-.actual-repetitions { min-width: 0; }
-.actual-repetitions input { max-width: 100%; }
 .weight-statistics { padding: 1rem; margin-block: 1rem; border: 1px solid var(--border); border-radius: 1rem; overflow-wrap: anywhere; }
-.set-repetitions { list-style: none; padding-inline-start: 0; }
 
 /* Shared inline SVG inherits each person's accent without external-image CSS limits. */
 .exercise-icons { display:flex; justify-content:center; gap:.8rem; margin:.4rem 0 .7rem; }
@@ -212,10 +209,6 @@ dialog::backdrop { background:#0008; }
 .library-exercise > .exercise-icons { justify-content:flex-start; }
 .icon-manager > section { min-width:0; }
 .icon-manager input[type=file] { width:100%; max-width:100%; }
-.rep-status { display:block; font-size:.76rem; color:var(--muted); margin-top:.15rem; }
-[data-rep-state=recorded] { border-color:var(--accent); box-shadow:inset .2rem 0 0 var(--accent); background:color-mix(in srgb,var(--accent) 9%,var(--card)); }
-[data-rep-state=invalid] { border-color:#b42338; }
-.actual-repetitions input[aria-invalid=true] { outline:2px solid #b42338; }
 .add-exercise > summary { min-height:44px; display:list-item; cursor:pointer; padding:.6rem; }
 
 /* Unified set controls and read-only statistics remain compact on phones. */

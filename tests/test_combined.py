@@ -76,33 +76,34 @@ def test_partial_or_malformed_pairs_are_field_errors(values,field):
     assert field in error.value.fields
 
 
-def test_http_pair_validation_navigation_restart_and_completion(phase11_root):
+def test_http_pair_validation_navigation_restart_and_completion(native_root):
     """Invalid autosave retains old values/revision; Next alone raises progress."""
-    root=phase11_root
+    from native_workflows import carry
+    root=native_root
     with database_session(root,write=True) as db:
-        a,b,r,e,item=seed(db)
-        c.add_entry(db,a,r,dict(name='Plank',measurement_type='time',target_sets='1',seconds='45'))
+        a,b,r,e,item=carry(db)
+        c.add_entry(db,a,r,dict(name='Plank',capabilities=4,target_sets='1',seconds='45'))
     client=create_app({'TESTING':True,'WORKOUT_DATA_ROOT':root}).test_client();base=f'/people/{a}/routines/{r}'
     path=client.post(base+'/start',data=fields(client.get(base))).location
     page=client.get(path);payload=fields(page)
-    bad=client.post(path+'/draft',data={**payload,'weight':'20'})
-    assert bad.status_code==400 and 'minutes' in bad.json['fields']
-    good=client.post(path+'/draft',data={**payload,'weight':'20.99','seconds':'360','increase':'1'})
-    assert good.status_code==200 and good.json['navigation_progress']==0 and good.json['seconds']=='0'
-    assert '20.9 lb per hand' in good.json['measurement_display'] and '6:00' in good.json['measurement_display']
+    bad=client.post(path+'/draft',data={**payload,'seconds_0':'60','automatic_sets':'yes','current_position':'1','navigation_action':'next'})
+    assert bad.status_code==400 and 'weight' in bad.json['fields']
+    good=client.post(path+'/draft',data={**payload,'automatic_sets':'yes','weight':'20.99','seconds_0':'360','increase':'1'})
+    assert good.status_code==200 and good.json['navigation_progress']==0 and good.json['seconds_0']=='0'
+    assert '20.9 lb' in good.json['measurement_display'] and '6:00' in good.json['measurement_display']
     with database_session(root) as db:
         row=db.execute('SELECT * FROM workout_entries WHERE exercise_id=?',(e,)).fetchone()
-        assert (row['actual_weight_tenths_lb'],row['actual_duration_seconds'])==(209,360)
+        assert (row['actual_weight_tenths_lb'],w.entries(db,a,row['session_id'])[0]['sets'][0]['actual_duration_seconds'])==(209,360)
     page=client.get(path);payload=fields(page)
-    result=client.post(path+'/draft',data={**payload,'weight':'0','seconds':'1','current_position':'1','navigation_action':'next'})
+    result=client.post(path+'/draft',data={**payload,'automatic_sets':'yes','weight':'0','seconds_0':'1','current_position':'1','navigation_action':'next'})
     assert result.json['navigation_progress']==1
     restarted=create_app({'TESTING':True,'WORKOUT_DATA_ROOT':root}).test_client()
     assert b'Plank' in restarted.get(path).data
-    final=restarted.post(path+'/finish',data=fields(restarted.get(path)))
+    final=restarted.post(path+'/finish',data=dict(fields(restarted.get(path)),automatic_sets="yes"))
     assert final.status_code==303
     with database_session(root) as db:
         saved=h.effective(db,a,path.rsplit('/',1)[1])[1]
-        assert saved[0]['actual_weight_tenths_lb']==0 and saved[1]['actual_duration_seconds'] is None
+        assert saved[0]['actual_weight_tenths_lb']==0 and saved[1]['sets'][0]['actual_duration_seconds'] is None
 
 
 def test_history_audits_previous_two_charts_csv_and_backup_restore(phase11_root):
@@ -174,7 +175,7 @@ def test_schema8_preserves_every_schema7_value_and_trigger(phase9_root):
         assert db.execute('PRAGMA integrity_check').fetchone()[0]=='ok' and not db.execute('PRAGMA foreign_key_check').fetchall()
     active=selected(root);unchanged=active.read_bytes()
     assert not migrate_storage(root,8)['changed'] and active.read_bytes()==unchanged
-    assert create_app({'TESTING':True,'WORKOUT_DATA_ROOT':root}).test_client().get('/health/ready').json['schema_version']==8
+    assert create_app({'TESTING':True,'WORKOUT_DATA_ROOT':root}).test_client().get('/health/ready').status_code==503
 
 
 @pytest.mark.parametrize('failure',['ddl','validate','activate','post_activation'])
@@ -210,7 +211,7 @@ def test_schema7_stays_readable_without_implicit_migration(phase9_root):
     with database_session(root,write=True) as db:a=c.create_person(db,'A')
     original=selected(root);before=original.read_bytes()
     client=create_app({'TESTING':True,'WORKOUT_DATA_ROOT':root}).test_client()
-    assert client.get('/health/ready').json['schema_version']==7 and original.read_bytes()==before
+    assert client.get('/health/ready').status_code==503 and original.read_bytes()==before
     with database_session(root,write=True) as db:
         with pytest.raises(c.ValidationError,match='schema-8'):
             c.create_definition(db,a,'Combined',dict(measurement_type='weight_duration',target_sets='1',seconds='45'))

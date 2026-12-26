@@ -11,7 +11,6 @@ import pytest
 from workout_tracker import garmin as g, body_weight as body, catalog, create_app
 from workout_tracker.storage import database_session, dataset_generation
 from test_garmin_sync import connected, private
-from test_unified_measurements import unified_root
 from test_workout_http import fields
 
 
@@ -32,8 +31,8 @@ def worker(root, person):
         "expired",
     ],
 )
-def test_start_gate(unified_root, mode):
-    root = unified_root
+def test_start_gate(native_root, mode):
+    root = native_root
     person = connected(root)
     now = g.w.now()
     if mode == "scheduled":
@@ -77,8 +76,8 @@ def test_start_gate(unified_root, mode):
         assert transport.call_count == int(mode == "expired")
 
 
-def test_entry_before_network_returns(unified_root):
-    root = unified_root
+def test_entry_before_network_returns(native_root):
+    root = native_root
     person = connected(root)
     with database_session(root, write=True) as db:
         routine = catalog.create_routine(db, person, "Start")
@@ -124,8 +123,8 @@ def test_entry_before_network_returns(unified_root):
         assert private(root, person)["claim"] is None
 
 
-def test_summary_uses_last_local_measurement(unified_root):
-    with database_session(unified_root, write=True) as db:
+def test_summary_uses_last_local_measurement(native_root):
+    with database_session(native_root, write=True) as db:
         a = catalog.create_person(db, "A")
         b = catalog.create_person(db, "B")
         for person, day, time, amount in [
@@ -148,9 +147,9 @@ def test_summary_uses_last_local_measurement(unified_root):
         assert weight("03") == "None"
 
 
-def test_concurrent_start_posts_share_one_draft_and_one_attempt(unified_root):
+def test_concurrent_start_posts_share_one_draft_and_one_attempt(native_root):
     """Race two independent CSRF sessions against the same optional transport."""
-    root = unified_root
+    root = native_root
     person = connected(root)
     with database_session(root, write=True) as db:
         original_weights = list(map(tuple, db.execute("SELECT * FROM body_weights")))

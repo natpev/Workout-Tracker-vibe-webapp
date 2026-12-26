@@ -101,9 +101,9 @@ def test_invalid_or_unsafe_durations_never_become_skips(minutes,seconds):
     with pytest.raises(c.ValidationError):w.duration_seconds(minutes,seconds)
 
 
-def test_administration_is_open_centralized_and_csrf_protected(phase9_root):
+def test_administration_is_open_centralized_and_csrf_protected(native_root):
     """One future access-policy boundary covers all maintenance without login today."""
-    client=create_app({'TESTING':True,'WORKOUT_DATA_ROOT':phase9_root}).test_client()
+    client=create_app({'TESTING':True,'WORKOUT_DATA_ROOT':native_root}).test_client()
     page=client.get('/settings/administration');assert page.status_code==200 and b'Administration' in page.data
     assert b'type="password"' not in page.data and client.get('/admin/login').status_code==404
     assert client.post('/settings/backup',data={}).status_code==400
@@ -150,7 +150,7 @@ def test_schema7_backups_restore_defaults_and_global_delete_cascades(phase9_root
     with database_session(root) as db:assert c.exercise_defaults(db,b,e)['target_reps']==12
 
 
-def test_all_palette_tokens_and_local_favicon_formats(phase9_root):
+def test_all_palette_tokens_and_local_favicon_formats(native_root):
     """Old selections remain valid; shipped local icons have the requested dimensions."""
     assert len(preferences.PALETTE)==12 and preferences.PALETTE[:6]==('blue','teal','green','purple','orange','red')
     root=Path(__file__).resolve().parents[1]/'workout_tracker/static/icons'
@@ -158,7 +158,7 @@ def test_all_palette_tokens_and_local_favicon_formats(phase9_root):
     for name,size in (('favicon-16.png',16),('favicon-32.png',32),('apple-touch-icon.png',180)):
         data=(root/name).read_bytes();assert data[:8]==b'\x89PNG\r\n\x1a\n' and struct.unpack('>II',data[16:24])==(size,size)
     assert (root/'favicon.ico').read_bytes()[:6]==b'\0\0\1\0\2\0'
-    client=create_app({'TESTING':True,'WORKOUT_DATA_ROOT':phase9_root}).test_client()
+    client=create_app({'TESTING':True,'WORKOUT_DATA_ROOT':native_root}).test_client()
     page=client.get('/people')
     for name in ('favicon.svg','favicon.ico','favicon-16.png','favicon-32.png','apple-touch-icon.png'):
         assert name.encode() in page.data and client.get('/static/icons/'+name).status_code==200

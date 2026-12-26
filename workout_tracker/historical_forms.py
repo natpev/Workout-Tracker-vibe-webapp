@@ -40,66 +40,49 @@ def occurrence_errors(values,zone):
     return errors
 
 
-def measurement_errors(rows,values,modern=False):
-    """Collect exercise/set errors while preserving raw input, SQL NULL and explicit zero."""
-    errors={};performed=False
-    for index,row in enumerate(rows):
-        fields=h.measurement_fields(row,values,index)
+def measurement_errors(rows, values):
+    """Validate the same native sets as live entry, keeping raw field names."""
+    from .measurements import parse
+
+    errors = {}
+    performed = False
+    for index, row in enumerate(rows):
         try:
-            if row.get('capabilities') is not None:
-                from .measurements import parse
-                parsed=parse(row,fields,complete=True)
-                performed|=any(r['status']=='completed' for r in parsed['sets'])
-                continue
-            weight,duration,flag=w.measurement(row,fields)
-            performed|=weight is not None or duration is not None
-            if modern and row['measurement_type']=='weight' and weight is not None:
-                from .repetitions import inputs, RepetitionError
-                try:inputs(row,fields,legacy='actual_reps_json' in row and row.get('actual_reps') is None and not row.get('reps_required',0))
-                except RepetitionError as error:
-                    errors[f'reps_{index}_{error.index}'] = row['name'] + ': ' + str(error)
-        except c.ValidationError as error:
-            if isinstance(error,w.MeasurementError):
-                for key,message in error.fields.items():
-                    if row.get('capabilities') is not None and key.startswith(('reps_', 'duration_', 'set_', 'status_')):
-                        kind, set_index = key.split('_')
-                        name = f'{kind}_{index}_{set_index}'
-                    else:
-                        name = f'{key}_{index}'
-                    errors[name] = row['name'] + ': ' + message
-                continue
-            if row['measurement_type']=='weight':keys=[f'weight_{index}']
-            else:keys=[f'minutes_{index}',f'seconds_{index}']
-            if fields['increase'] not in ('','0','1'):keys=[f'increase_{index}']
-            for key in keys:errors[key]=row['name']+': '+str(error)
-    if not errors and not performed and values.get('confirm_all_skipped')!='yes':
-        errors['confirm_all_skipped']='Confirm saving an entirely skipped workout.'
+            parsed = parse(row, h.measurement_fields(row, values, index), complete=True)
+            performed |= any(item["status"] == "completed" for item in parsed["sets"])
+        except w.MeasurementError as error:
+            for key, message in error.fields.items():
+                if key.startswith(("reps_", "duration_", "set_", "status_")):
+                    kind, set_index = key.split("_")
+                    name = f"{kind}_{index}_{set_index}"
+                else:
+                    name = f"{key}_{index}"
+                errors[name] = row["name"] + ": " + message
+    if not errors and not performed and values.get("confirm_all_skipped") != "yes":
+        errors["confirm_all_skipped"] = "Confirm saving an entirely skipped workout."
     return errors
 
 
-def values_for_rows(parent,rows,correction,display_clock,fold='',*,blank_reps=False):
-    """Build GET-only initial values; POST redisplay always uses its raw dictionary."""
-    values=dict(workout_date=parent['workout_date'],workout_time=display_clock(parent.get('workout_time')),fold=fold,
-                correction_revision=str(parent.get('correction_revision',0)))
-    if correction:
-        for index,row in enumerate(rows):
-            weight=row['actual_weight_tenths_lb'];duration=row.get('actual_duration_seconds')
-            values.update({f'weight_{index}':'' if weight is None else f'{weight//10}.{weight%10}',
-                           f'minutes_{index}':'' if duration is None else str(duration//60),
-                           f'seconds_{index}':'' if duration is None else str(duration%60),
-                           f'increase_{index}':'1' if row['increase_next_time']==1 else ''})
-    for index,row in enumerate(rows):
-        if row.get('capabilities') is not None:
-            for set_index in range(row['target_sets']):
-                result=row['sets'][set_index] if correction else dict(status='incomplete',actual_reps=None,actual_duration_seconds=None)
-                values[f'status_{index}_{set_index}']=result['status']
-                reps=result['actual_reps'];duration=result['actual_duration_seconds']
-                values[f'reps_{index}_{set_index}']='' if reps is None else str(reps)
-                values[f'minutes_{index}_{set_index}']='' if duration is None else str(duration//60)
-                values[f'seconds_{index}_{set_index}']='' if duration is None else str(duration%60)
-            continue
-        if row['measurement_type']=='weight':
-            actual=row.get('actual_reps')
-            for set_index in range(row['target_sets']):
-                values[f'reps_{index}_{set_index}']=str(actual[set_index]) if actual is not None else '' if correction or blank_reps else str(row['target_reps'])
+def values_for_rows(parent, rows, correction, display_clock, fold=""):
+    """Build GET-only initial values. POST redisplay always uses the raw form."""
+    values = dict(
+        workout_date=parent["workout_date"],
+        workout_time=display_clock(parent.get("workout_time")),
+        fold=fold,
+        correction_revision=str(parent.get("correction_revision", 0)),
+    )
+    for index, row in enumerate(rows):
+        if correction:
+            weight = row["actual_weight_tenths_lb"]
+            values[f"weight_{index}"] = "" if weight is None else f"{weight//10}.{weight%10}"
+            values[f"increase_{index}"] = "1" if row["increase_next_time"] == 1 else ""
+        for number in range(row["target_sets"]):
+            item = row["sets"][number] if correction else {}
+            suffix = f"_{index}_{number}"
+            reps = item.get("actual_reps")
+            duration = item.get("actual_duration_seconds")
+            values["status" + suffix] = item.get("status", "incomplete")
+            values["reps" + suffix] = "" if reps is None else str(reps)
+            values["minutes" + suffix] = "" if duration is None else str(duration // 60)
+            values["seconds" + suffix] = "" if duration is None else str(duration % 60)
     return values

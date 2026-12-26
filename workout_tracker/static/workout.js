@@ -25,24 +25,12 @@
   const navigation = performance.getEntriesByType('navigation')[0];
   if (form.dataset.initialFocus === 'true' && (!navigation || navigation.type === 'navigate') &&
       (!document.activeElement || document.activeElement === document.body)) {
-    const first = form.querySelector('[name=weight],[name=minutes],[name=seconds],input[data-set-input]');
+    const first = form.querySelector('[name=weight],input[data-set-input]');
     if (first) first.focus({preventScroll: true});
   }
-  const repState = (input) => {
-    const blank = input.value === '';
-    const valid = /^[0-9]{1,9}$/.test(input.value) && Number(input.value) <= 10000;
-    input.dataset.repState = blank ? 'empty' : valid ? 'recorded' : 'invalid';
-    const label = input.closest('label').querySelector('[data-rep-status]');
-    if (label) label.textContent = blank ? 'Not recorded' : valid ? '✓ Recorded' : 'Check value';
-    if (!blank && !valid) input.setAttribute('aria-invalid', 'true');
-  };
-  form.querySelectorAll('[data-actual-reps]').forEach(input => {
-    repState(input);
-    input.addEventListener('input', () => repState(input));
-  });
   // Native Tab order already follows weight then sets. Mobile Next/Enter uses
   // the same order without submitting a half-entered exercise.
-  const entryInputs = [...form.querySelectorAll('[name=weight],[name=minutes],[name=seconds],[data-actual-reps],input[data-set-input]')];
+  const entryInputs = [...form.querySelectorAll('[name=weight],input[data-set-input]')];
   entryInputs.forEach((input,index) => input.addEventListener('keydown', event => {
     if (event.key !== 'Enter') return;
     event.preventDefault();
@@ -76,7 +64,7 @@
       if (note.textContent !== message) note.textContent = message;
     }
     for (const {input, errors} of described) {
-      const invalid = errors.some(note => !note.hidden) || input.dataset.repState === "invalid";
+      const invalid = errors.some(note => !note.hidden);
       input.setAttribute("aria-invalid", String(invalid));
     }
   };
@@ -201,7 +189,7 @@
   }
 
   const measurementInputs = [...form.querySelectorAll(
-    "[name=weight],[name=minutes],[name=seconds],[name=increase],[data-actual-reps],[data-set-input]"
+    "[name=weight],[name=increase],[data-set-input]"
   )];
   const changed = (input) => {
     // Mark unsaved immediately, not only once the debounce request begins.

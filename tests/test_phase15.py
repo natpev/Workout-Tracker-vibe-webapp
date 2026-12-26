@@ -44,7 +44,7 @@ def ui_data(ui_root):
 
 
 def config(kind='weight',basis='total',**changes):
-    values=dict(name='Plank',measurement_type=kind,target_sets='3',target_reps='12',seconds='45',unit='lb',weight_basis=basis)
+    values=dict(name='Plank',capabilities={'weight':3,'time':4,'weight_duration':5}[kind],target_sets='3',target_reps='12',seconds='45',unit='lb',weight_basis=basis)
     values.update(changes);return values
 
 
@@ -108,10 +108,14 @@ def test_failed_schema11_candidate_keeps_source(basis_data,stage):
 @pytest.mark.parametrize('start,end',[('weight','time'),('time','weight'),('weight','weight_duration'),('weight_duration','weight'),('time','weight_duration'),('weight_duration','time')])
 @pytest.mark.parametrize('update_routines',[False,True])
 def test_confirmed_measurement_type_changes_preserve_history_and_person_scopes(ui_data,start,end,update_routines):
+    migrate_storage(ui_data["root"], 16)
     x=ui_data
     with database_session(x['root'],write=True) as db:
         if start!='weight':save(db,x['a'],x['e'],config(start),True,confirmed_type_change=True)
-        historical=record(db,x,**({'seconds_0':'45','weight_0':''} if start=='time' else {'seconds_0':'45'} if start=='weight_duration' else {}))
+        from native_workflows import past
+        first = (40, [12,10,0]) if start == 'weight' else (
+            None if start == 'time' else 40, [45,45,45])
+        historical = past(db, x['a'], x['r'], '2020-01-01', first, (None, [None]*3))
         identity,_,_=draft(db,x)
         snapshot=[dict(row) for row in w.entries(db,x['a'],identity)]
         old=h.original(db,x['a'],historical);old_total=workout_total(h.effective(db,x['a'],historical)[1])
@@ -119,32 +123,34 @@ def test_confirmed_measurement_type_changes_preserve_history_and_person_scopes(u
         values=config(end)
         with pytest.raises(c.ValidationError,match='Confirm'):save(db,x['a'],x['e'],values,update_routines)
         save(db,x['a'],x['e'],values,update_routines,confirmed_type_change=True)
-        assert c.exercise_defaults(db,x['a'],x['e'])['measurement_type']==end
+        assert c.exercise_defaults(db,x['a'],x['e'])['capabilities']==config(end)['capabilities']
         assert rules.assigned(db,x['e'])=='total'
         assert [dict(row) for row in w.entries(db,x['a'],identity)]==snapshot
         assert h.original(db,x['a'],historical)==old
         assert workout_total(h.effective(db,x['a'],historical)[1])==old_total
         assert [tuple(row) for row in db.execute('SELECT * FROM routine_exercises WHERE person_id=?',(x['b'],))]==foreign
-        current=db.execute('SELECT measurement_type FROM routine_exercises WHERE routine_id=? AND exercise_id=?',(x['r'],x['e'])).fetchone()[0]
-        assert current==(end if update_routines else start)
+        current=db.execute('SELECT capabilities FROM routine_exercises WHERE routine_id=? AND exercise_id=?',(x['r'],x['e'])).fetchone()[0]
+        assert current==config(end if update_routines else start)['capabilities']
 
 
 def test_plank_weight_duration_weight_cannot_change_permanent_basis(ui_data):
+    migrate_storage(ui_data["root"], 16)
     x=ui_data
     with database_session(x['root'],write=True) as db:
         save(db,x['a'],x['e'],config('time'),True,confirmed_type_change=True)
         with pytest.raises(c.ValidationError,match='permanent'):save(db,x['a'],x['e'],config('weight','per_side'),True,confirmed_type_change=True)
         save(db,x['a'],x['e'],config('weight'),True,confirmed_type_change=True)
         assert rules.assigned(db,x['e'])=='total'
-        for sql in ("UPDATE exercise_weight_basis SET basis='per_side'",'DELETE FROM exercise_weight_basis'):
+        for sql in ("UPDATE exercise_defaults SET weight_basis='per_side'",'DELETE FROM exercise_defaults'):
             with pytest.raises(sqlite3.IntegrityError):db.execute(sql)
 
 
 def test_duration_first_basis_assignment_required_once(ui_data):
+    migrate_storage(ui_data["root"], 16)
     x=ui_data;e=x['ids']['Duration']
     with database_session(x['root'],write=True) as db:
         values=config('weight',name='Duration');values.pop('weight_basis')
-        with pytest.raises(c.ValidationError,match='initial permanent'):save(db,x['a'],e,values,confirmed_type_change=True)
+        with pytest.raises(c.ValidationError,match='permanent Weight Basis'):save(db,x['a'],e,values,confirmed_type_change=True)
         save(db,x['a'],e,dict(values,weight_basis='per_side'),confirmed_type_change=True)
         assert rules.assigned(db,e)=='per_side'
         save(db,x['a'],e,config('time','per_side',name='Duration'),confirmed_type_change=True)
@@ -241,7 +247,9 @@ def test_icon_independent_slots_backup_restore_and_deletion(ui_data):
 
 
 def test_icon_upload_csrf_malicious_rollback_and_shared_preview(ui_data):
-    x=ui_data;client=create_app({'TESTING':True,'WORKOUT_DATA_ROOT':x['root']}).test_client()
+    x=ui_data
+    migrate_storage(x['root'],16)
+    client=create_app({'TESTING':True,'WORKOUT_DATA_ROOT':x['root']}).test_client()
     editor=f"/people/{x['a']}/exercises/{x['e']}/defaults";page=client.get(editor)
     endpoint=f"/people/{x['a']}/exercises/{x['e']}/icons/start"
     assert client.post(endpoint,data={'action':'remove'}).status_code==400
@@ -254,10 +262,12 @@ def test_icon_upload_csrf_malicious_rollback_and_shared_preview(ui_data):
 
 
 def test_creation_error_reopens_and_preserves_raw_fields(ui_data):
-    x=ui_data;client=create_app({'TESTING':True,'WORKOUT_DATA_ROOT':x['root']}).test_client()
+    x=ui_data
+    migrate_storage(x['root'],16)
+    client=create_app({'TESTING':True,'WORKOUT_DATA_ROOT':x['root']}).test_client()
     path=f"/people/{x['a']}/exercises";page=client.get(path)
     assert b'add-exercise" open' not in page.data
-    response=client.post(path,data=dict(csrf_token=token(page),action='create',name='Unsaved name',measurement_type='weight',target_sets='4',target_reps='9'))
+    response=client.post(path,data=dict(csrf_token=token(page),action='create',name='Unsaved name',capabilities='3',target_sets='4',target_reps='9'))
     assert response.status_code==400 and b'add-exercise" open' in response.data and b'value="Unsaved name"' in response.data
     assert b'value="4"' in response.data and b'value="9"' in response.data
 
@@ -278,22 +288,24 @@ def test_progress_sorting_all_time_zero_skips_and_people(ui_data):
 @pytest.mark.parametrize('scope',['defaults','apply'])
 def test_signed_type_confirmation_http_and_scope(ui_data,scope):
     import re
-    x=ui_data;client=create_app({'TESTING':True,'WORKOUT_DATA_ROOT':x['root']}).test_client()
+    x=ui_data
+    migrate_storage(x['root'],16)
+    client=create_app({'TESTING':True,'WORKOUT_DATA_ROOT':x['root']}).test_client()
     url=f"/people/{x['a']}/exercises/{x['e']}/defaults";page=client.get(url)
     revision=re.search(r'name="revision" value="([^"]+)"',page.text).group(1)
-    preview=client.post(url,data=dict(config('time'),csrf_token=token(page),revision=revision,action=scope))
-    assert preview.status_code==200 and 'Change Plank from Weight to Duration?' in preview.text
+    preview=client.post(url,data=dict(name='Plank',capabilities='4',target_sets='2',seconds='45',csrf_token=token(page),revision=revision,action=scope))
+    assert preview.status_code==200 and 'Change Plank from Weight + Repetitions to Duration?' in preview.text
     signed=re.search(r'name="preview" value="([^"]+)"',preview.text).group(1)
-    with database_session(x['root']) as db:assert c.exercise_defaults(db,x['a'],x['e'])['measurement_type']=='weight'
+    with database_session(x['root']) as db:assert c.exercise_defaults(db,x['a'],x['e'])['capabilities']==3
     failed=client.post(url,data=dict(csrf_token=token(preview),action='confirm',preview=signed))
     assert failed.status_code==400
     result=client.post(url,data=dict(csrf_token=token(preview),action='confirm',preview=signed,confirm='yes'))
     assert result.status_code==303
     with database_session(x['root']) as db:
-        assert c.exercise_defaults(db,x['a'],x['e'])['measurement_type']=='time'
-        mine=db.execute('SELECT measurement_type FROM routine_exercises WHERE routine_id=? AND exercise_id=?',(x['r'],x['e'])).fetchone()[0]
-        assert mine==('time' if scope=='apply' else 'weight')
-        assert db.execute('SELECT measurement_type FROM routine_exercises WHERE routine_id=? AND exercise_id=?',(x['rb'],x['e'])).fetchone()[0]=='weight'
+        assert c.exercise_defaults(db,x['a'],x['e'])['capabilities']==4
+        mine=db.execute('SELECT capabilities FROM routine_exercises WHERE routine_id=? AND exercise_id=?',(x['r'],x['e'])).fetchone()[0]
+        assert mine==(4 if scope=='apply' else 3)
+        assert db.execute('SELECT capabilities FROM routine_exercises WHERE routine_id=? AND exercise_id=?',(x['rb'],x['e'])).fetchone()[0]==3
     assert client.post(url,data=dict(csrf_token=token(preview),action='confirm',preview=signed,confirm='yes')).status_code==409
 
 
@@ -307,7 +319,9 @@ def test_sql_partial_repetitions_cannot_complete(ui_data):
 
 def test_svg_complexity_and_upload_limit_keep_prior(ui_data):
     with pytest.raises(c.ValidationError):icons.sanitize('<svg>'+'<g/>'*1024+'</svg>')
-    x=ui_data;client=create_app({'TESTING':True,'WORKOUT_DATA_ROOT':x['root']}).test_client()
+    x=ui_data
+    migrate_storage(x['root'],16)
+    client=create_app({'TESTING':True,'WORKOUT_DATA_ROOT':x['root']}).test_client()
     page=client.get(f"/people/{x['a']}/exercises/{x['e']}/defaults")
     url=f"/people/{x['a']}/exercises/{x['e']}/icons/start"
     with database_session(x['root'],write=True) as db:icons.update(db,x['e'],'start',SVG)
@@ -317,33 +331,36 @@ def test_svg_complexity_and_upload_limit_keep_prior(ui_data):
 
 
 def test_routine_only_type_correction_service_preserves_global_and_draft(ui_data):
+    migrate_storage(ui_data["root"], 16)
     x=ui_data
     with database_session(x['root'],write=True) as db:
         identity,row,values=draft(db,x)
         entry=db.execute('SELECT id FROM routine_exercises WHERE routine_id=? AND exercise_id=?',(x['r'],x['e'])).fetchone()[0]
         with pytest.raises(c.ValidationError):c.update_entry(db,x['a'],x['r'],entry,config('time'))
         c.update_entry(db,x['a'],x['r'],entry,config('time'),confirmed_type_change=True)
-        assert c.exercise_defaults(db,x['a'],x['e'])['measurement_type']=='weight'
-        assert c.entry(db,x['a'],x['r'],entry)['measurement_type']=='time'
-        assert w.entries(db,x['a'],identity)[0]['measurement_type']=='weight'
+        assert c.exercise_defaults(db,x['a'],x['e'])['capabilities']==3
+        assert c.entry(db,x['a'],x['r'],entry)['capabilities']==4
+        assert w.entries(db,x['a'],identity)[0]['capabilities']==3
         c.update_entry(db,x['a'],x['r'],entry,config(),confirmed_type_change=True)
         with pytest.raises(c.ValidationError):c.update_entry(db,x['a'],x['r'],entry,config(basis='per_side'))
 
 
 def test_routine_type_correction_signed_web_flow(ui_data):
     import re
-    x=ui_data;client=create_app({'TESTING':True,'WORKOUT_DATA_ROOT':x['root']}).test_client()
+    x=ui_data
+    migrate_storage(x['root'],16)
+    client=create_app({'TESTING':True,'WORKOUT_DATA_ROOT':x['root']}).test_client()
     with database_session(x['root']) as db:entry=db.execute('SELECT id FROM routine_exercises WHERE routine_id=? AND exercise_id=?',(x['r'],x['e'])).fetchone()[0]
     url=f"/people/{x['a']}/routines/{x['r']}/items/{entry}";page=client.get(url)
     revision=re.search(r'name="revision" value="([^"]+)"',page.text).group(1)
-    preview=client.post(url,data=dict(config('time'),csrf_token=token(page),revision=revision,action='save'))
-    assert preview.status_code==200 and 'Change Plank from Weight to Duration?' in preview.text
+    preview=client.post(url,data=dict(name='Plank',capabilities='4',target_sets='2',seconds='45',csrf_token=token(page),revision=revision,action='save'))
+    assert preview.status_code==200 and 'Change Plank from Weight + Repetitions to Duration?' in preview.text
     signed=re.search(r'name="preview" value="([^"]+)"',preview.text).group(1)
     response=client.post(url,data=dict(csrf_token=token(preview),revision=revision,action='confirm_type',preview=signed,confirm='yes'))
     assert response.status_code==303
     with database_session(x['root']) as db:
-        assert c.entry(db,x['a'],x['r'],entry)['measurement_type']=='time'
-        assert c.exercise_defaults(db,x['a'],x['e'])['measurement_type']=='weight'
+        assert c.entry(db,x['a'],x['r'],entry)['capabilities']==4
+        assert c.exercise_defaults(db,x['a'],x['e'])['capabilities']==3
 
 
 def test_old_conversion_audit_then_schema11_repetition_correction(basis_data):
@@ -364,9 +381,10 @@ def test_old_conversion_audit_then_schema11_repetition_correction(basis_data):
 
 
 def test_failed_personal_apply_rolls_back_global_type_and_all_settings(ui_data):
+    migrate_storage(ui_data["root"], 16)
     x=ui_data
     with database_session(x['root']) as db:
-        original={table:[tuple(row) for row in db.execute(f'SELECT * FROM {table} ORDER BY 1')] for table in ('exercise_defaults','routine_exercises','exercise_weight_basis')}
+        original={table:[tuple(row) for row in db.execute(f'SELECT * FROM {table} ORDER BY 1')] for table in ('exercise_defaults','routine_exercises')}
     with pytest.raises(StorageError):
         with database_session(x['root'],write=True) as db:
             db.execute("CREATE TEMP TRIGGER synthetic_failure BEFORE UPDATE ON routine_exercises BEGIN SELECT RAISE(ABORT,'Synthetic failure'); END")

@@ -16,6 +16,7 @@ import time
 import pytest
 
 from workout_tracker.storage import initialize_storage
+from workout_tracker.migrations import migrate_storage
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("WORKOUT_CONTAINER_TESTS") != "1", reason="Opt-in isolated Docker checks"
@@ -56,6 +57,7 @@ def test_container_replacement_and_schema_refusal(tmp_path):
     """Real Gunicorn requests survive replacement; incompatible storage stops boot."""
     root = tmp_path / "container-storage"
     initialize_storage(root)
+    migrate_storage(root, 16)
     original = storage_bytes(root)
     for _ in range(2):
         container = start_container(root)
@@ -67,7 +69,7 @@ def test_container_replacement_and_schema_refusal(tmp_path):
                     "r=urllib.request.urlopen('http://127.0.0.1:8000/health/ready',timeout=2); "
                     "assert json.load(r)['status']=='ready'; "
                     "r=urllib.request.urlopen('http://127.0.0.1:8000/',timeout=2); "
-                    "assert b'Foundation ready for review' in r.read()", check=False)
+                    "assert b'Choose your person to begin.' in r.read()", check=False)
                 if result.returncode == 0:
                     break
                 if time.monotonic() >= deadline:
@@ -126,6 +128,7 @@ def test_compose_configuration_is_loopback_and_external(tmp_path):
 def test_phase2_container_writes_persist_and_original_is_untouched(phase2_root):
     """Exercise actual CSRF writes through Gunicorn, replace container, read data."""
     root = phase2_root
+    migrate_storage(root, 16)
     original = next((root / "data").glob("schema-1-*.sqlite3"))
     original_bytes = original.read_bytes()
     retained = None
@@ -168,10 +171,11 @@ def test_schema3_draft_survives_container_replacement(phase3_root):
     """Actual Gunicorn draft POST persists across isolated container replacement."""
     from workout_tracker import catalog as c
     from workout_tracker.storage import database_session
+    migrate_storage(phase3_root,16)
     with database_session(phase3_root,write=True) as db:
         person=c.create_person(db,'Workout container fixture')
         routine=c.create_routine(db,person,'Fixture routine')
-        c.add_entry(db,person,routine,dict(name='Bench',measurement_type='weight',target_sets='3',target_reps='12'))
+        c.add_entry(db,person,routine,dict(name='Bench',capabilities=3,weight_basis='total',target_sets='3',target_reps='12'))
     originals={p:p.read_bytes() for p in (phase3_root/'data').glob('schema-[12]-*.sqlite3')}
     session_path=None
     for iteration in range(2):
@@ -196,7 +200,7 @@ response=opener.open(base+routine+'/start',urllib.parse.urlencode({{'csrf_token'
 path=urllib.parse.urlsplit(response.url).path
 page=response.read().decode()
 fields=dict(re.findall(r'name="(csrf_token|revision|entry_id|current_position)" value="([^"]*)"',page))
-fields.update(weight='40.99',increase='1')
+fields.update(weight='40.99',increase='1',automatic_sets='yes',reps_0='12',reps_1='10',reps_2='0')
 result=json.load(opener.open(base+path+'/draft',urllib.parse.urlencode(fields).encode()))
 assert result['weight']=='40.9' and result['completed']==1 and result['navigation_progress']==0
 print(path)
@@ -264,10 +268,11 @@ assert b'42.5 lb' in page and b'Correction 1' in page
         assert db.execute('SELECT actual_weight_tenths_lb FROM workout_entries').fetchone()[0]==425
 
 
-def test_phase5_backup_restore_metadata_and_logs_survive_replacement(phase4_root):
+def test_phase5_backup_restore_metadata_and_logs_survive_replacement(native_root):
     """Actual Gunicorn forms preserve backup/restore audit and logs outside the image."""
     from workout_tracker import maintenance as m,operations as o
-    root=phase4_root
+    root=native_root
+    previous = set(o.read_state(root)['backups'])
     for iteration in range(2):
         container=start_container(root,writable=True)
         try:
@@ -294,15 +299,18 @@ assert b'succeeded' in page
                 docker('exec',container,'python','-c',script)
             docker('exec',container,'python','-c',"import urllib.request; page=urllib.request.urlopen('http://127.0.0.1:8000/settings/administration').read(); assert b'verified' in page and b'succeeded' in page; assert b'Restore completed' in urllib.request.urlopen('http://127.0.0.1:8000/settings/logs').read()")
         finally: docker('rm','-f',container)
-    state=o.read_state(root);assert len(state['backups'])==len(state['restores'])==1
-    record=next(iter(state['backups'].values()));assert m.backup_path(root,record).exists()
+    state = o.read_state(root)
+    created = set(state['backups']) - previous
+    assert len(created) == len(state['restores']) == 1
+    assert m.backup_path(root, state['backups'][created.pop()]).exists()
 
 
-def test_dedicated_scheduler_container_due_slot_and_restart(phase4_root):
+def test_dedicated_scheduler_container_due_slot_and_restart(native_root):
     """Independent non-web containers share durable claims, producing one missed backup."""
     from workout_tracker import operations as o
     from workout_tracker.storage import storage_lock
-    root=phase4_root
+    root=native_root
+    previous = set(o.read_state(root)['backups'])
     with storage_lock(root,exclusive=True):
         state=o.read_state(root);state['schedule'].update(enabled=True,anchor='2020-01-01',next='2020-01-01T02:00:00+00:00',revision=1)
         o.write_state(root,state)
@@ -311,15 +319,16 @@ def test_dedicated_scheduler_container_due_slot_and_restart(phase4_root):
                '--user',f'{os.getuid()}:{os.getgid()}','--mount',f'type=bind,src={root},dst=/var/lib/workout-tracker',
                '-e','WORKOUT_DATA_ROOT=/var/lib/workout-tracker','workout-tracker:phase8-review','python','-m','workout_tracker','scheduler','--once')
     current=o.read_state(root)
-    assert len(current['backups'])==1 and current['schedule']['result']=='Verified'
-    assert next(iter(current['backups'].values()))['source']=='automatic'
+    assert len(set(current['backups']) - previous)==1 and current['schedule']['result']=='Verified'
+    assert current['backups'][(set(current['backups']) - previous).pop()]['source']=='automatic'
 
 
-def test_scheduler_long_running_service_needs_no_browser_and_stops_cleanly(phase4_root):
+def test_scheduler_long_running_service_needs_no_browser_and_stops_cleanly(native_root):
     """Actual scheduler daemon claims a due slot without Gunicorn and logs orderly exit."""
     from workout_tracker import operations as o
     from workout_tracker.storage import storage_lock
-    root=phase4_root
+    root=native_root
+    previous = set(o.read_state(root)['backups'])
     with storage_lock(root,exclusive=True):
         state=o.read_state(root);state['schedule'].update(enabled=True,anchor='2020-01-01',next='2020-01-01T02:00:00+00:00',revision=1)
         o.write_state(root,state)
@@ -333,7 +342,7 @@ def test_scheduler_long_running_service_needs_no_browser_and_stops_cleanly(phase
             if current['schedule']['result']=='Verified': break
             if time.monotonic()>=deadline: pytest.fail('Dedicated scheduler did not run its due backup')
             time.sleep(.1)
-        assert len(current['backups'])==1
+        assert len(set(current['backups']) - previous)==1
         docker('stop','--time','5',container)
         assert any('Scheduler process stopped' in path.read_text() for path in (root/'logs').glob('events-*.jsonl'))
     finally: docker('rm','-f',container)
@@ -390,6 +399,30 @@ def test_documented_parent_bootstrap_and_compose_installation(tmp_path,monkeypat
         checked=docker(*isolated,'run','--rm','--no-deps','web','python','-m','workout_tracker','check-storage','--data-root','/var/lib/workout-tracker')
         assert 'schema version 4' in checked.stdout
         assert root.stat().st_uid==os.getuid() and (root/'config'/'session.key').stat().st_mode & 0o777==0o600
+        # Existing installed schema 4 upgrades explicitly with both writers
+        # stopped. Verify source bytes, candidate selection and container versions.
+        # Detect the new release target with no database mounted and no app
+        # startup. The real updater can compare this JSON with check-storage.
+        release=json.loads(docker('run','--rm','--network=none','--read-only',
+                                  '--entrypoint','python','workout-tracker:phase8-review',
+                                  '-m','workout_tracker','release-info').stdout)
+        assert release==dict(app_version='1.4.0',target_schema_version=16)
+        # Before migration, explicitly back up/verify the installed schema-4
+        # fixture while both services are stopped; never downgrade it later.
+        backup=json.loads(docker(*isolated,'run','--rm','--no-deps','web','python','-c',
+            "import json; from uuid import uuid4; from workout_tracker.maintenance import backup; r=backup('/var/lib/workout-tracker',uuid4().hex); assert r['status']=='verified'; print(json.dumps(r))").stdout)
+        assert backup['schema_version']==4 and backup['status']=='verified'
+        old_selection=json.loads((root/'config'/'active.json').read_text())
+        original=root/'data'/old_selection['database'];original_bytes=original.read_bytes()
+        docker(*isolated,'run','--rm','--no-deps','web','python','-m','workout_tracker','migrate-storage',
+               '--data-root','/var/lib/workout-tracker','--confirm-upgrade','--target-version','5')
+        assert original.read_bytes()==original_bytes
+        assert json.loads((root/'config'/'active.json').read_text())!=old_selection
+        checked=docker(*isolated,'run','--rm','--no-deps','web','python','-m','workout_tracker','check-storage','--data-root','/var/lib/workout-tracker')
+        assert 'schema version 5' in checked.stdout
+        docker(*isolated,'run','--rm','--no-deps','web','python','-m','workout_tracker','migrate-storage',
+               '--data-root','/var/lib/workout-tracker','--confirm-upgrade','--target-version','16')
+        assert original.read_bytes()==original_bytes
         for iteration in range(2):
             docker(*isolated,'up','-d','--no-build')
             ids={service:docker(*isolated,'ps','-q',service).stdout.strip() for service in ('web','scheduler')}
@@ -400,7 +433,7 @@ def test_documented_parent_bootstrap_and_compose_installation(tmp_path,monkeypat
                 if time.monotonic()>=deadline: pytest.fail('Documented Compose web did not become healthy')
                 time.sleep(.2)
             docker(*isolated,'exec','-T','web','python','-c',
-                   "import json,urllib.request; d=json.load(urllib.request.urlopen('http://127.0.0.1:8000/health/ready',timeout=10)); assert d==dict(status='ready',app_version='1.4.0',schema_version=4)")
+                   "import json,urllib.request; d=json.load(urllib.request.urlopen('http://127.0.0.1:8000/health/ready',timeout=10)); assert d==dict(status='ready',app_version='1.4.0',schema_version=16)")
             for identity in ids.values():
                 inspected=json.loads(docker('inspect',identity).stdout)[0]
                 assert inspected['State']['Running'] and inspected['HostConfig']['RestartPolicy']['Name']=='unless-stopped'
@@ -426,36 +459,15 @@ assert b'Installation fixture' in page
                 docker(*isolated,'exec','-T','web','python','-c',"import urllib.request; assert b'Installation fixture' in urllib.request.urlopen('http://127.0.0.1:8000/people').read()")
                 assert storage_bytes(root)==retained
             docker(*isolated,'stop')
-        # Existing installed schema 4 upgrades explicitly with both writers
-        # stopped. Verify source bytes, candidate selection and container versions.
-        # Detect the new release target with no database mounted and no app
-        # startup. The real updater can compare this JSON with check-storage.
-        release=json.loads(docker('run','--rm','--network=none','--read-only',
-                                  '--entrypoint','python','workout-tracker:phase8-review',
-                                  '-m','workout_tracker','release-info').stdout)
-        assert release==dict(app_version='1.4.0',target_schema_version=16)
-        # Before migration, explicitly back up/verify the installed schema-4
-        # fixture while both services are stopped; never downgrade it later.
-        backup=json.loads(docker(*isolated,'run','--rm','--no-deps','web','python','-c',
-            "import json; from uuid import uuid4; from workout_tracker.maintenance import backup; r=backup('/var/lib/workout-tracker',uuid4().hex); assert r['status']=='verified'; print(json.dumps(r))").stdout)
-        assert backup['schema_version']==4 and backup['status']=='verified'
-        old_selection=json.loads((root/'config'/'active.json').read_text())
-        original=root/'data'/old_selection['database'];original_bytes=original.read_bytes()
-        docker(*isolated,'run','--rm','--no-deps','web','python','-m','workout_tracker','migrate-storage',
-               '--data-root','/var/lib/workout-tracker','--confirm-upgrade','--target-version','5')
-        assert original.read_bytes()==original_bytes
-        assert json.loads((root/'config'/'active.json').read_text())!=old_selection
-        checked=docker(*isolated,'run','--rm','--no-deps','web','python','-m','workout_tracker','check-storage','--data-root','/var/lib/workout-tracker')
-        assert 'schema version 5' in checked.stdout
         docker(*isolated,'up','-d','--no-build')
         deadline=time.monotonic()+45
         while True:
             identity=docker(*isolated,'ps','-q','web').stdout.strip()
             if json.loads(docker('inspect',identity).stdout)[0]['State']['Health']['Status']=='healthy': break
-            if time.monotonic()>=deadline: pytest.fail('Upgraded schema-5 Compose service did not become healthy')
+            if time.monotonic()>=deadline: pytest.fail('Upgraded schema-16 Compose service did not become healthy')
             time.sleep(.2)
         docker(*isolated,'exec','-T','web','python','-c',
-               "import json,urllib.request; d=json.load(urllib.request.urlopen('http://127.0.0.1:8000/health/ready',timeout=10)); assert d==dict(status='ready',app_version='1.4.0',schema_version=5); assert b'Installation fixture' in urllib.request.urlopen('http://127.0.0.1:8000/people').read()")
+               "import json,urllib.request; d=json.load(urllib.request.urlopen('http://127.0.0.1:8000/health/ready',timeout=10)); assert d==dict(status='ready',app_version='1.4.0',schema_version=16); assert b'Installation fixture' in urllib.request.urlopen('http://127.0.0.1:8000/people').read()")
         docker(*isolated,'stop')
         assert any('Scheduler process started' in path.read_text() for path in (root/'logs').glob('events-*.jsonl'))
     finally:
